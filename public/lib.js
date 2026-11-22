@@ -1,0 +1,7 @@
+const h=(t,a,...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a||{})){if(n==='class')e.className=v;else if(n.startsWith('on'))e.addEventListener(n.slice(2),v);else if(v===true)e.setAttribute(n,'');else if(v!==false&&v!=null)e.setAttribute(n,v)}for(const c of k.flat(9))if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(c));return e};
+document.addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(k==='f12'||(e.ctrlKey&&e.shiftKey&&['i','j','c'].includes(k))||(e.ctrlKey&&k==='u')){e.preventDefault();e.stopPropagation()}},true);
+async function api(u,o={}){const r=await fetch('/api'+u,{credentials:'same-origin',method:o.method||'GET',body:o.body===undefined?undefined:JSON.stringify(o.body),headers:o.body===undefined?undefined:{'Content-Type':'application/json'}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d}
+const fmt=d=>d?new Date(d).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';
+const inr=n=>'₹'+Number(n).toLocaleString('en-IN');
+const mediaEl=(m,o={})=>{if(m.kind==='video'){const e=h('video',{src:'/uploads/'+m.file,muted:true,playsinline:true,loop:o.loop,controls:o.controls,preload:'metadata',autoplay:o.autoplay});e.muted=true;return e}return h('img',{src:'/uploads/'+m.file,alt:o.alt||'',loading:'lazy'})};

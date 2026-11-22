@@ -1,0 +1,8 @@
+{
+  "name": "eaglebytes-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Eaglebytes project showcase with admin dashboard and subscription-gated source code and prompts",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node --env-file=.env --disable-warning=ExperimentalWarning server.js" }
+}

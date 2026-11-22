@@ -1,0 +1,62 @@
+# Eaglebytes: full website + web app (Node.js)
+
+One Node.js project that contains the complete Eaglebytes website, the project showcase and the admin dashboard.
+
+**Website pages**
+- `/` Home: full-screen hero video, what we do, scroll-driven 3D project slider, how it works, "Tell us about your project" form
+- `/services` Seven service detail sections (Website Design & Development, CRM, Order Booking App, AI Agents, Automation, Digital Marketing, SEO & SEM)
+- `/about` Studio story, values, questions
+- `/privacy-policy` Privacy practices and personal-data requests
+- `/terms-of-service` Website, account, subscription and project terms
+- `/portfolio` Filterable project grid (real projects from the database)
+- `/project/<slug>` Project page: images/videos, description, live demo, source-code package enquiries and prompts for existing subscribers
+- `/pricing` Source-code packages (enquiry-only), plus `/login`, `/register` and `/account`
+
+**Admin dashboard: `/admin`**
+- Stats, projects (create, edit, publish/draft, delete), image and video upload with progress, project link, source code and prompt
+- Users and subscriptions (grant or revoke access)
+- Enquiries: every submission from the website form is saved here
+
+No `npm install` needed: the server uses only built-in Node modules (`node:sqlite`, `http`, `crypto`).
+
+## Run it
+1. Install **Node.js 22.13+**.
+2. Copy `.env.example` to `.env` and set `JWT_SECRET` (run `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`), `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
+3. `npm start`, then open http://localhost:3000 and http://localhost:3000/admin
+4. On first start 6 sample projects are added unless `SEED_DEMO=false` is set.
+
+## Home page slider
+The "Featured projects" slider reads published projects from the database every time the page loads:
+- **Images or video**: the first image or video you upload for a project is its slider picture.
+- **Links**: a bundled demo opens from the slide; "Project details" opens the project page. An optional external project URL can also be added in Admin.
+- **Control**: in Admin > Projects tick "Show on the home page slider" and set "Slider order" (lower numbers first). Up to 8 projects show. If none are ticked, the latest 7 are used.
+- If there are no published projects, the slider shows an honest empty state.
+
+## Live project demos
+Static project bundles live in `public/demo/<slug>/` and open at `/demo/<slug>/`. The project API exposes a demo link only when that folder contains an `index.html`. Demo documents receive a restrictive sandbox Content Security Policy: scripts can run for the preview, but the page has an isolated origin and cannot submit forms or connect to external services. Treat imported bundles as untrusted; keep project code and assets inside their own demo folder.
+
+## Make it yours
+- **Hero video**: replace `public/media/hero.mp4` (keep it under about 10 MB for fast loading).
+- **Text, services, contact details**: services are in `public/site.js` (`SVC`), the home page text is in `public/index.html`, about text in `public/about.html`. Contact details appear in `public/index.html` and `public/site.js`.
+- **Source-code package prices**: ₹1,599 for one website or ₹4,099 for any three; update the package entries in `public/site.js`.
+- The subscription payment API and `PRICE_MONTHLY`/`PRICE_YEARLY` settings are retained for existing subscriptions, but new subscriptions are not offered on the website.
+
+## Payments (Razorpay)
+Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` to `.env`. Payments are verified on the server with a signed check before access is granted. `DEMO_PAYMENTS=true` gives free subscriptions for testing: **never enable it in production**. You can also grant access by hand in Admin > Users.
+
+## Going live
+- Serve behind HTTPS (Nginx, Caddy or your host) and set `NODE_ENV=production`.
+- With Nginx, set `client_max_body_size` to match `MAX_UPLOAD_MB` (default 300) so large videos can upload.
+- Back up `data.db` and the `uploads/` folder. Keep the process running with systemd or PM2.
+- Enquiries are stored in the dashboard, not emailed. Check Admin > Enquiries regularly or add an email step later.
+
+## Layout
+```
+server.js                         API, auth, uploads, payments, page routes
+public/index.html ... *.html      pages (home, about, services, privacy, terms, portfolio, project, pricing, login, register, account, admin)
+public/site.js, home.js, lib.js   shared navigation/footer/page logic, home slider and form, helpers
+public/site.css, style.css        website styles, app and admin styles
+public/media/hero.mp4             hero video
+public/demo/<slug>/               isolated static project demos
+data.db, uploads/                 created on first run
+```
