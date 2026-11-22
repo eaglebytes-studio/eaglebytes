@@ -1,24 +1,43 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
-const {DatabaseSync}=require('node:sqlite'),{pipeline}=require('stream/promises');
+const {DatabaseSync}=require('node:sqlite'),{pipeline}=require('stream/promises'),{Transform}=require('stream');
+const {Pool}=require('pg');
+const {S3Client,PutObjectCommand,DeleteObjectCommand}=require('@aws-sdk/client-s3');
 const E=process.env,PORT=+E.PORT||3000,SECRET=E.JWT_SECRET||'',MAXMB=+E.MAX_UPLOAD_MB||300;
 if(SECRET.length<24){console.error('Set JWT_SECRET (24+ characters) in .env');process.exit(1)}
 const ROOT=__dirname,UP=path.join(ROOT,'uploads'),PUB=path.join(ROOT,'public');
 fs.mkdirSync(UP,{recursive:true});
-const db=new DatabaseSync(path.join(ROOT,'data.db'));
-db.exec(`pragma journal_mode=WAL;pragma foreign_keys=on;
+const pool=E.DATABASE_URL?new Pool({connectionString:E.DATABASE_URL,max:5}):null;
+const db=pool?null:new DatabaseSync(path.join(ROOT,'data.db'));
+const R2_KEYS=['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET','R2_PUBLIC_URL'];
+const hasR2=R2_KEYS.some(k=>E[k]);
+if(hasR2&&R2_KEYS.some(k=>!E[k])){console.error('Set all R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, and R2_PUBLIC_URL values');process.exit(1)}
+const r2=hasR2?new S3Client({region:'auto',endpoint:`https://${E.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,credentials:{accessKeyId:E.R2_ACCESS_KEY_ID,secretAccessKey:E.R2_SECRET_ACCESS_KEY}}):null;
+const R2_PUBLIC_URL=E.R2_PUBLIC_URL?.replace(/\/+$/,'');
+const SQLITE_SCHEMA=`pragma journal_mode=WAL;pragma foreign_keys=on;
 create table if not exists users(id integer primary key,email text unique not null,name text,hash text not null,role text default 'user',created_at text);
 create table if not exists projects(id integer primary key,slug text unique not null,title text not null,category text,summary text,description text,live_url text,source_code text,prompt text,published integer default 1,created_at text);
 create table if not exists media(id integer primary key,project_id integer not null references projects(id) on delete cascade,kind text not null,file text not null,pos integer default 0);
 create table if not exists subs(id integer primary key,user_id integer not null,plan text,status text,ends_at text,order_id text,payment_id text,amount integer,created_at text);
-create table if not exists enquiries(id integer primary key,name text,email text,phone text,website text,services text,budget text,timeline text,message text,created_at text);`);
-for(const c of ['featured integer default 1','sort integer default 0'])try{db.exec('alter table projects add column '+c)}catch{}
-const q=(s,...a)=>db.prepare(s).get(...a),qa=(s,...a)=>db.prepare(s).all(...a),run=(s,...a)=>db.prepare(s).run(...a);
+create table if not exists enquiries(id integer primary key,name text,email text,phone text,website text,services text,budget text,timeline text,message text,created_at text);`;
+const POSTGRES_SCHEMA=`create table if not exists users(id serial primary key,email text unique not null,name text,hash text not null,role text default 'user',created_at text);
+create table if not exists projects(id serial primary key,slug text unique not null,title text not null,category text,summary text,description text,live_url text,source_code text,prompt text,published integer default 1,featured integer default 1,sort integer default 0,created_at text);
+create table if not exists media(id serial primary key,project_id integer not null references projects(id) on delete cascade,kind text not null,file text not null,pos integer default 0);
+create table if not exists subs(id serial primary key,user_id integer not null,plan text,status text,ends_at text,order_id text,payment_id text,amount integer,created_at text);
+create table if not exists enquiries(id serial primary key,name text,email text,phone text,website text,services text,budget text,timeline text,message text,created_at text);
+alter table projects add column if not exists featured integer default 1;
+alter table projects add column if not exists sort integer default 0;`;
+async function initDb(){if(pool){await pool.query(POSTGRES_SCHEMA);return}db.exec(SQLITE_SCHEMA);for(const c of ['featured integer default 1','sort integer default 0'])try{db.exec('alter table projects add column '+c)}catch{}}
+const pgSql=s=>{let i=0;return s.replace(/\?/g,()=>`$${++i}`)};
+async function q(s,...a){if(pool)return(await pool.query(pgSql(s),a)).rows[0];return db.prepare(s).get(...a)}
+async function qa(s,...a){if(pool)return(await pool.query(pgSql(s),a)).rows;return db.prepare(s).all(...a)}
+async function run(s,...a){if(pool){const insert=/^\s*insert\b/i.test(s),r=await pool.query(pgSql(s)+(insert?' returning id':''),a);return{changes:r.rowCount,lastInsertRowid:r.rows[0]?.id}}return db.prepare(s).run(...a)}
 const now=()=>new Date().toISOString();
 const PLANS={monthly:{label:'Monthly',days:30,amount:Math.round((+E.PRICE_MONTHLY||499)*100)},yearly:{label:'Yearly',days:365,amount:Math.round((+E.PRICE_YEARLY||4999)*100)}};
 const MIME={'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif','video/mp4':'.mp4','video/webm':'.webm','video/quicktime':'.mov'};
 const MT={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.svg':'image/svg+xml','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime'};
-const CSP="default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'";
+const R2_ORIGIN=R2_PUBLIC_URL?new URL(R2_PUBLIC_URL).origin:'';
+const CSP=`default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${R2_ORIGIN}; media-src 'self' blob: ${R2_ORIGIN}; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'`;
 const DEMO_CSP="sandbox allow-scripts; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
 /* helpers */
 const bad=(m,s=400)=>{const e=new Error(m);e.status=s;return e};
@@ -28,13 +47,14 @@ const hashPw=pw=>{const s=crypto.randomBytes(16);return s.toString('hex')+':'+cr
 const checkPw=(pw,st)=>{const[s,h]=st.split(':');const x=crypto.scryptSync(pw,Buffer.from(s,'hex'),64);return crypto.timingSafeEqual(x,Buffer.from(h,'hex'))};
 const mac=p=>crypto.createHmac('sha256',SECRET).update(p).digest('base64url');
 const token=u=>{const p=Buffer.from(JSON.stringify({id:u.id,exp:Date.now()+6048e5})).toString('base64url');return p+'.'+mac(p)};
-function who(req){const t=(req.headers.cookie||'').split(/;\s*/).find(s=>s.startsWith('t='));if(!t)return null;const[p,s]=t.slice(2).split('.');if(!p||!s)return null;const x=mac(p);if(s.length!==x.length||!crypto.timingSafeEqual(Buffer.from(s),Buffer.from(x)))return null;try{const d=JSON.parse(Buffer.from(p,'base64url'));return d.exp>Date.now()?q('select id,email,name,role from users where id=?',d.id)||null:null}catch{return null}}
+async function who(req){const t=(req.headers.cookie||'').split(/;\s*/).find(s=>s.startsWith('t='));if(!t)return null;const[p,s]=t.slice(2).split('.');if(!p||!s)return null;const x=mac(p);if(s.length!==x.length||!crypto.timingSafeEqual(Buffer.from(s),Buffer.from(x)))return null;
+  let d;try{d=JSON.parse(Buffer.from(p,'base64url'))}catch{return null}return d.exp>Date.now()?await q('select id,email,name,role from users where id=?',d.id)||null:null}
 const cookie=(res,v,age)=>res.setHeader('Set-Cookie',`t=${v}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${E.NODE_ENV==='production'?'; Secure':''}`);
 const hits=new Map();
 function limit(req){const ip=req.socket.remoteAddress,t=Date.now(),a=(hits.get(ip)||[]).filter(x=>t-x<9e5);a.push(t);hits.set(ip,a);if(a.length>20)throw bad('Too many attempts. Try again later.',429)}
 const activeSub=id=>q("select plan,ends_at from subs where user_id=? and status='active' and ends_at>? order by ends_at desc limit 1",id,now());
-const hasAccess=u=>!!u&&(u.role==='admin'||!!activeSub(u.id));
-function extend(uid,days){const cur=activeSub(uid),base=Math.max(Date.now(),cur?Date.parse(cur.ends_at):0);return new Date(base+days*864e5).toISOString()}
+async function hasAccess(u){return!!u&&(u.role==='admin'||!!await activeSub(u.id))}
+async function extend(uid,days){const cur=await activeSub(uid),base=Math.max(Date.now(),cur?Date.parse(cur.ends_at):0);return new Date(base+days*864e5).toISOString()}
 const need=c=>{if(!c.user)throw bad('Please log in',401);return c.user};
 const adm=c=>{if(need(c).role!=='admin')throw bad('Admin only',403)};
 /* projects */
@@ -42,79 +62,97 @@ const F=['title','category','summary','description','live_url','source_code','pr
 const slugify=t=>t.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'project';
 const media=id=>qa('select id,kind,file from media where project_id=? order by pos,id',id);
 const demoUrl=slug=>fs.existsSync(path.join(PUB,'demo',slug,'index.html'))?`/demo/${slug}/`:null;
-function save(id,d){
+async function save(id,d){
   const v=F.map(k=>String(d[k]??'').trim());if(!v[0])throw bad('Title is required');
   if(v[4]&&!/^https?:\/\/\S+$/i.test(v[4]))throw bad('Link must start with http:// or https://');
   const pub=d.published?1:0,fe=d.featured?1:0,so=Math.trunc(+d.sort)||0;
-  if(id){run(`update projects set ${F.map(k=>k+'=?').join(',')},published=?,featured=?,sort=? where id=?`,...v,pub,fe,so,id);return id}
-  let slug=slugify(v[0]);if(q('select 1 from projects where slug=?',slug))slug+='-'+crypto.randomBytes(2).toString('hex');
-  return Number(run(`insert into projects(slug,${F.join(',')},published,featured,sort,created_at) values(?,${F.map(()=>'?').join(',')},?,?,?,?)`,slug,...v,pub,fe,so,now()).lastInsertRowid)}
-function dropFiles(rows){for(const m of rows)fs.rm(path.join(UP,m.file),()=>{})}
+  if(id){await run(`update projects set ${F.map(k=>k+'=?').join(',')},published=?,featured=?,sort=? where id=?`,...v,pub,fe,so,id);return id}
+  let slug=slugify(v[0]);if(await q('select 1 from projects where slug=?',slug))slug+='-'+crypto.randomBytes(2).toString('hex');
+  return Number((await run(`insert into projects(slug,${F.join(',')},published,featured,sort,created_at) values(?,${F.map(()=>'?').join(',')},?,?,?,?)`,slug,...v,pub,fe,so,now())).lastInsertRowid)}
+async function dropFiles(rows){await Promise.all(rows.map(async m=>{if(r2)await r2.send(new DeleteObjectCommand({Bucket:E.R2_BUCKET,Key:m.file}));else await fs.promises.rm(path.join(UP,m.file),{force:true})}))}
 /* routes */
 const routes=[];const R=(m,p,fn)=>routes.push({m,re:new RegExp('^'+p.replace(/:(\w+)/g,'(?<$1>[^/]+)')+'$'),fn});
 R('POST','/api/register',async c=>{limit(c.req);const d=await body(c.req),email=String(d.email||'').trim().toLowerCase(),pw=String(d.password||'');
   if(!/^\S+@\S+\.\S+$/.test(email))throw bad('Enter a valid email');if(pw.length<8)throw bad('Password must be at least 8 characters');
-  if(q('select 1 from users where email=?',email))throw bad('An account with this email already exists',409);
-  const id=Number(run('insert into users(email,name,hash,created_at) values(?,?,?,?)',email,String(d.name||'').trim().slice(0,80),hashPw(pw),now()).lastInsertRowid);
+  if(await q('select 1 from users where email=?',email))throw bad('An account with this email already exists',409);
+  const id=Number((await run('insert into users(email,name,hash,created_at) values(?,?,?,?)',email,String(d.name||'').trim().slice(0,80),hashPw(pw),now())).lastInsertRowid);
   cookie(c.res,token({id}),604800);send(c.res,200,{ok:true})});
-R('POST','/api/login',async c=>{limit(c.req);const d=await body(c.req),u=q('select * from users where email=?',String(d.email||'').trim().toLowerCase());
+R('POST','/api/login',async c=>{limit(c.req);const d=await body(c.req),u=await q('select * from users where email=?',String(d.email||'').trim().toLowerCase());
   if(!u||!checkPw(String(d.password||''),u.hash))throw bad('Wrong email or password',401);cookie(c.res,token(u),604800);send(c.res,200,{ok:true})});
 R('POST','/api/logout',async c=>{cookie(c.res,'',0);send(c.res,200,{ok:true})});
-R('GET','/api/me',async c=>send(c.res,200,{user:c.user,sub:c.user?activeSub(c.user.id)||null:null}));
+R('GET','/api/me',async c=>send(c.res,200,{user:c.user,sub:c.user?(await activeSub(c.user.id))||null:null}));
 R('GET','/api/projects',async c=>{const s=(c.q.get('q')||'').toLowerCase();
-  const rows=qa('select id,slug,title,category,summary,live_url,featured,sort from projects where published=1 order by id desc').filter(r=>!s||(r.title+' '+r.category+' '+r.summary).toLowerCase().includes(s));
-  send(c.res,200,{locked:!hasAccess(c.user),projects:rows.map(r=>({...r,demo_url:demoUrl(r.slug),cover:q('select kind,file from media where project_id=? order by pos,id limit 1',r.id)||null}))})});
-R('GET','/api/projects/:slug',async c=>{const p=q('select * from projects where slug=? and (published=1 or ?)',c.p.slug,c.user?.role==='admin'?1:0);if(!p)throw bad('Project not found',404);
-  const open=hasAccess(c.user),o={id:p.id,slug:p.slug,title:p.title,category:p.category,summary:p.summary,description:p.description,live_url:p.live_url,demo_url:demoUrl(p.slug),media:media(p.id),locked:!open,has_source:!!p.source_code,has_prompt:!!p.prompt};
+  const rows=(await qa('select id,slug,title,category,summary,live_url,featured,sort from projects where published=1 order by id desc')).filter(r=>!s||(r.title+' '+r.category+' '+r.summary).toLowerCase().includes(s));
+  const projects=await Promise.all(rows.map(async r=>({...r,demo_url:demoUrl(r.slug),cover:await q('select kind,file from media where project_id=? order by pos,id limit 1',r.id)||null})));
+  send(c.res,200,{locked:!(await hasAccess(c.user)),projects})});
+R('GET','/api/projects/:slug',async c=>{const p=await q('select * from projects where slug=? and (published=1 or ?)',c.p.slug,c.user?.role==='admin'?1:0);if(!p)throw bad('Project not found',404);
+  const open=await hasAccess(c.user),o={id:p.id,slug:p.slug,title:p.title,category:p.category,summary:p.summary,description:p.description,live_url:p.live_url,demo_url:demoUrl(p.slug),media:await media(p.id),locked:!open,has_source:!!p.source_code,has_prompt:!!p.prompt};
   if(open){o.source_code=p.source_code;o.prompt=p.prompt}send(c.res,200,o)});
 R('GET','/api/plans',async c=>send(c.res,200,{plans:Object.entries(PLANS).map(([id,p])=>({id,...p})),demo:E.DEMO_PAYMENTS==='true'}));
 R('POST','/api/subscribe',async c=>{const u=need(c),d=await body(c.req),p=PLANS[d.plan];if(!p)throw bad('Unknown plan');
-  if(E.DEMO_PAYMENTS==='true'){run("insert into subs(user_id,plan,status,ends_at,amount,created_at) values(?,?,'active',?,?,?)",u.id,d.plan,extend(u.id,p.days),0,now());return send(c.res,200,{demo:true})}
+  if(E.DEMO_PAYMENTS==='true'){await run("insert into subs(user_id,plan,status,ends_at,amount,created_at) values(?,?,'active',?,?,?)",u.id,d.plan,await extend(u.id,p.days),0,now());return send(c.res,200,{demo:true})}
   if(!E.RAZORPAY_KEY_ID||!E.RAZORPAY_KEY_SECRET)throw bad('Payments are not configured yet',503);
   const r=await fetch('https://api.razorpay.com/v1/orders',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Basic '+Buffer.from(E.RAZORPAY_KEY_ID+':'+E.RAZORPAY_KEY_SECRET).toString('base64')},body:JSON.stringify({amount:p.amount,currency:'INR',receipt:`u${u.id}-${Date.now()}`})});
   const o=await r.json();if(!r.ok)throw bad(o.error?.description||'Payment gateway error',502);
-  run("insert into subs(user_id,plan,status,order_id,amount,created_at) values(?,?,'pending',?,?,?)",u.id,d.plan,o.id,p.amount,now());
+  await run("insert into subs(user_id,plan,status,order_id,amount,created_at) values(?,?,'pending',?,?,?)",u.id,d.plan,o.id,p.amount,now());
   send(c.res,200,{key:E.RAZORPAY_KEY_ID,order_id:o.id,amount:p.amount,name:'Eaglebytes',description:p.label+' subscription',email:u.email})});
 R('POST','/api/subscribe/verify',async c=>{const u=need(c),d=await body(c.req),oid=String(d.razorpay_order_id||''),pid=String(d.razorpay_payment_id||''),sig=String(d.razorpay_signature||'');
   const x=crypto.createHmac('sha256',E.RAZORPAY_KEY_SECRET||'').update(oid+'|'+pid).digest('hex');
   if(!sig||sig.length!==x.length||!crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(x)))throw bad('Payment verification failed',400);
-  const s=q("select * from subs where order_id=? and user_id=? and status='pending'",oid,u.id);if(!s)throw bad('Order not found',404);
-  run("update subs set status='active',payment_id=?,ends_at=? where id=?",pid,extend(u.id,PLANS[s.plan].days),s.id);send(c.res,200,{ok:true})});
+  const s=await q("select * from subs where order_id=? and user_id=? and status='pending'",oid,u.id);if(!s)throw bad('Order not found',404);
+  await run("update subs set status='active',payment_id=?,ends_at=? where id=?",pid,await extend(u.id,PLANS[s.plan].days),s.id);send(c.res,200,{ok:true})});
 R('POST','/api/contact',async c=>{limit(c.req);const d=await body(c.req),s=x=>String(x??'').trim(),name=s(d.name).slice(0,120),email=s(d.email).slice(0,160),msg=s(d.message).slice(0,5000);
   if(!name)throw bad('Please enter your name');if(!/^\S+@\S+\.\S+$/.test(email))throw bad('Enter a valid email');if(!msg)throw bad('Please tell us about your project');
-  run('insert into enquiries(name,email,phone,website,services,budget,timeline,message,created_at) values(?,?,?,?,?,?,?,?,?)',name,email,s(d.phone).slice(0,40),s(d.website).slice(0,200),(Array.isArray(d.services)?d.services:[]).slice(0,10).map(x=>s(x).slice(0,60)).join(', '),s(d.budget).slice(0,60),s(d.timeline).slice(0,60),msg,now());send(c.res,200,{ok:true})});
+  await run('insert into enquiries(name,email,phone,website,services,budget,timeline,message,created_at) values(?,?,?,?,?,?,?,?,?)',name,email,s(d.phone).slice(0,40),s(d.website).slice(0,200),(Array.isArray(d.services)?d.services:[]).slice(0,10).map(x=>s(x).slice(0,60)).join(', '),s(d.budget).slice(0,60),s(d.timeline).slice(0,60),msg,now());send(c.res,200,{ok:true})});
 /* admin */
-R('GET','/api/admin/enquiries',async c=>{adm(c);send(c.res,200,{enquiries:qa('select * from enquiries order by id desc')})});
-R('DELETE','/api/admin/enquiries/:id',async c=>{adm(c);run('delete from enquiries where id=?',c.p.id);send(c.res,200,{ok:true})});
-R('GET','/api/admin/stats',async c=>{adm(c);send(c.res,200,{projects:q('select count(*) n from projects').n,users:q('select count(*) n from users').n,enquiries:q('select count(*) n from enquiries').n,subscribers:q("select count(distinct user_id) n from subs where status='active' and ends_at>?",now()).n,revenue:(q("select coalesce(sum(amount),0) n from subs where status='active'").n)/100})});
-R('GET','/api/admin/projects',async c=>{adm(c);send(c.res,200,{projects:qa('select * from projects order by id desc').map(p=>({...p,media:media(p.id),demo_url:demoUrl(p.slug)}))})});
-R('POST','/api/admin/projects',async c=>{adm(c);send(c.res,200,{id:save(0,await body(c.req))})});
-R('PUT','/api/admin/projects/:id',async c=>{adm(c);if(!q('select 1 from projects where id=?',c.p.id))throw bad('Not found',404);send(c.res,200,{id:save(+c.p.id,await body(c.req))})});
-R('DELETE','/api/admin/projects/:id',async c=>{adm(c);dropFiles(qa('select file from media where project_id=?',c.p.id));run('delete from media where project_id=?',c.p.id);run('delete from projects where id=?',c.p.id);send(c.res,200,{ok:true})});
-R('POST','/api/admin/projects/:id/media',async c=>{adm(c);if(!q('select 1 from projects where id=?',c.p.id))throw bad('Project not found',404);
+R('GET','/api/admin/enquiries',async c=>{adm(c);send(c.res,200,{enquiries:await qa('select * from enquiries order by id desc')})});
+R('DELETE','/api/admin/enquiries/:id',async c=>{adm(c);await run('delete from enquiries where id=?',c.p.id);send(c.res,200,{ok:true})});
+R('GET','/api/admin/stats',async c=>{adm(c);const [projects,users,enquiries,subscribers,revenue]=await Promise.all([
+  q('select count(*) n from projects'),q('select count(*) n from users'),q('select count(*) n from enquiries'),
+  q("select count(distinct user_id) n from subs where status='active' and ends_at>?",now()),
+  q("select coalesce(sum(amount),0) n from subs where status='active'")]);
+  send(c.res,200,{projects:Number(projects.n),users:Number(users.n),enquiries:Number(enquiries.n),subscribers:Number(subscribers.n),revenue:Number(revenue.n)/100})});
+R('GET','/api/admin/projects',async c=>{adm(c);const rows=await qa('select * from projects order by id desc');
+  send(c.res,200,{projects:await Promise.all(rows.map(async p=>({...p,media:await media(p.id),demo_url:demoUrl(p.slug)})))})});
+R('POST','/api/admin/projects',async c=>{adm(c);send(c.res,200,{id:await save(0,await body(c.req))})});
+R('PUT','/api/admin/projects/:id',async c=>{adm(c);if(!await q('select 1 from projects where id=?',c.p.id))throw bad('Not found',404);send(c.res,200,{id:await save(+c.p.id,await body(c.req))})});
+R('DELETE','/api/admin/projects/:id',async c=>{adm(c);await dropFiles(await qa('select file from media where project_id=?',c.p.id));await run('delete from media where project_id=?',c.p.id);await run('delete from projects where id=?',c.p.id);send(c.res,200,{ok:true})});
+R('POST','/api/admin/projects/:id/media',async c=>{adm(c);if(!await q('select 1 from projects where id=?',c.p.id))throw bad('Project not found',404);
   const type=(c.req.headers['content-type']||'').split(';')[0].trim().toLowerCase(),ext=MIME[type];if(!ext)throw bad('Allowed: JPG, PNG, WebP, GIF, MP4, WebM, MOV',415);
   const len=+c.req.headers['content-length']||0;if(!len||len>MAXMB*1048576)throw bad(`File too large (max ${MAXMB} MB)`,413);
   const name=crypto.randomBytes(12).toString('hex')+ext,fp=path.join(UP,name);let n=0;
-  try{await pipeline(c.req,async function*(src){for await(const ch of src){n+=ch.length;if(n>MAXMB*1048576)throw bad('File too large',413);yield ch}},fs.createWriteStream(fp))}catch(e){fs.rm(fp,()=>{});throw e}
-  const id=Number(run('insert into media(project_id,kind,file) values(?,?,?)',c.p.id,type.startsWith('video')?'video':'image',name).lastInsertRowid);send(c.res,200,{id,file:name})});
-R('DELETE','/api/admin/media/:id',async c=>{adm(c);const m=q('select * from media where id=?',c.p.id);if(m){dropFiles([m]);run('delete from media where id=?',m.id)}send(c.res,200,{ok:true})});
-R('GET','/api/admin/users',async c=>{adm(c);send(c.res,200,{users:qa('select id,email,name,role,created_at from users order by id desc').map(u=>({...u,sub:activeSub(u.id)||null}))})});
-R('POST','/api/admin/users/:id/grant',async c=>{adm(c);const d=await body(c.req),days=Math.min(3650,Math.max(1,+d.days||30));if(!q('select 1 from users where id=?',c.p.id))throw bad('User not found',404);
-  run("insert into subs(user_id,plan,status,ends_at,amount,created_at) values(?,'manual','active',?,0,?)",c.p.id,extend(+c.p.id,days),now());send(c.res,200,{ok:true})});
-R('POST','/api/admin/users/:id/revoke',async c=>{adm(c);run("update subs set status='revoked' where user_id=? and status='active'",c.p.id);send(c.res,200,{ok:true})});
+  const meter=new Transform({transform(ch,enc,cb){n+=ch.length;if(n>MAXMB*1048576)return cb(bad('File too large',413));cb(null,ch)}});
+  try{if(r2)await r2.send(new PutObjectCommand({Bucket:E.R2_BUCKET,Key:name,Body:c.req.pipe(meter),ContentLength:len,ContentType:type}));
+    else await pipeline(c.req,meter,fs.createWriteStream(fp))}catch(e){if(!r2)await fs.promises.rm(fp,{force:true});throw e}
+  const id=Number((await run('insert into media(project_id,kind,file) values(?,?,?)',c.p.id,type.startsWith('video')?'video':'image',name)).lastInsertRowid);send(c.res,200,{id,file:name})});
+R('DELETE','/api/admin/media/:id',async c=>{adm(c);const m=await q('select * from media where id=?',c.p.id);if(m){await dropFiles([m]);await run('delete from media where id=?',m.id)}send(c.res,200,{ok:true})});
+R('GET','/api/admin/users',async c=>{adm(c);const rows=await qa('select id,email,name,role,created_at from users order by id desc');
+  send(c.res,200,{users:await Promise.all(rows.map(async u=>({...u,sub:await activeSub(u.id)||null})))})});
+R('POST','/api/admin/users/:id/grant',async c=>{adm(c);const d=await body(c.req),days=Math.min(3650,Math.max(1,+d.days||30));if(!await q('select 1 from users where id=?',c.p.id))throw bad('User not found',404);
+  await run("insert into subs(user_id,plan,status,ends_at,amount,created_at) values(?,'manual','active',?,0,?)",c.p.id,await extend(+c.p.id,days),now());send(c.res,200,{ok:true})});
+R('POST','/api/admin/users/:id/revoke',async c=>{adm(c);await run("update subs set status='revoked' where user_id=? and status='active'",c.p.id);send(c.res,200,{ok:true})});
 /* static */
 function file(req,res,fp,cache){fs.stat(fp,(e,st)=>{if(e||!st.isFile()){res.writeHead(404);return res.end('Not found')}
   const h={'Content-Type':MT[path.extname(fp)]||'application/octet-stream','Accept-Ranges':'bytes','Cache-Control':cache,'X-Content-Type-Options':'nosniff'};let s=0,en=st.size-1,code=200;
   const m=/bytes=(\d*)-(\d*)/.exec(req.headers.range||'');
   if(m&&(m[1]||m[2])){if(m[1]){s=+m[1];if(m[2])en=Math.min(+m[2],en)}else s=Math.max(0,st.size-+m[2]);if(s>en){res.writeHead(416,{'Content-Range':'bytes */'+st.size});return res.end()}code=206;h['Content-Range']=`bytes ${s}-${en}/${st.size}`}
   h['Content-Length']=en-s+1;res.writeHead(code,h);if(req.method==='HEAD')return res.end();fs.createReadStream(fp,{start:s,end:en}).pipe(res)})}
+async function start(){
+await initDb();
+if(E.ADMIN_EMAIL&&E.ADMIN_PASSWORD&&!await q('select 1 from users where email=?',E.ADMIN_EMAIL.toLowerCase())){await run("insert into users(email,name,hash,role,created_at) values(?,?,?,'admin',?)",E.ADMIN_EMAIL.toLowerCase(),'Admin',hashPw(E.ADMIN_PASSWORD),now());console.log('Admin created: '+E.ADMIN_EMAIL)}
+if(E.SEED_DEMO!=='false'&&!await q('select 1 from projects limit 1')){
+  const S=[['Northline Pay','Fintech','Payroll dashboard and onboarding','A calmer way to run payroll for small teams. Dashboard, onboarding flow and payslip generation.','CRM'],['Amber & Oak','Retail','Headless store with fast checkout','A fast storefront with a one-page checkout and live stock levels.','Order'],['Verdant Clinic','Wellness','Booking site for a care clinic','Online booking, reminders and a patient portal for a multi-doctor clinic.','Booking'],['Orbit Fit','Product','Marketing site for a training app','Launch site with animated product tour and waitlist.','Web'],['Redwing Studios','Brand','Identity and launch site','Brand identity, design system and a launch website.','Web'],['Skyward Stays','Travel','Search and booking experience','Search, filters and booking for a boutique stay marketplace.','Booking']];
+  for(const[t,c,sm,d,k]of S)await save(0,{title:t,category:c,summary:sm,description:d+'\n\nThis is a demo project. Replace it from the admin dashboard.',live_url:'https://example.com',source_code:`// ${t}: sample source (${k})\nexport function start(config) {\n  console.log('Starting ${t}', config);\n}\n`,prompt:`You are a senior engineer. Build "${t}": ${d} Use clear folders, validate all input and write tests.`,published:1,featured:1});
+  console.log('Seeded 6 demo projects (set SEED_DEMO=false to disable)')}
 http.createServer(async(req,res)=>{try{
   res.setHeader('Content-Security-Policy',CSP);res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');
   const p=new URL(req.url,'http://x'),pn=decodeURIComponent(p.pathname);
   if(!pn.startsWith('/api/')){
     if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);return res.end()}
     if(/\.html$/i.test(pn)){const clean=pn.replace(/index\.html$/i,'').replace(/\.html$/i,'')||'/';res.writeHead(308,{Location:clean+p.search});return res.end()}
-    if(pn.startsWith('/uploads/')){const n=pn.slice(9);if(!/^[a-f0-9]{24}\.\w+$/.test(n)){res.writeHead(404);return res.end()}return file(req,res,path.join(UP,n),'public, max-age=31536000, immutable')}
+    if(pn.startsWith('/uploads/')){const n=pn.slice(9);if(!/^[a-f0-9]{24}\.\w+$/.test(n)){res.writeHead(404);return res.end()}
+      if(r2){res.writeHead(302,{Location:`${R2_PUBLIC_URL}/${encodeURIComponent(n)}`,'Cache-Control':'public, max-age=31536000, immutable'});return res.end()}
+      return file(req,res,path.join(UP,n),'public, max-age=31536000, immutable')}
     const demoRoute=/^\/demo\/([\w-]+)\/?$/.exec(pn);
     if(demoRoute){const fp=path.join(PUB,'demo',demoRoute[1],'index.html');if(!fs.existsSync(fp)){res.writeHead(404);return res.end('Not found')}res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*');return file(req,res,fp,'no-cache')}
     const isDemoAsset=pn.startsWith('/demo/');
@@ -123,13 +161,9 @@ http.createServer(async(req,res)=>{try{
     let rel=PAGES[pn]||(/^\/project\/[\w-]+$/.test(pn)?'project.html':pn.slice(1));if(isDemoAsset&&pn.endsWith('/'))rel+='index.html';const fp=path.join(PUB,rel);
     if(!fp.startsWith(PUB+path.sep)){res.writeHead(404);return res.end()}return file(req,res,fp,'no-cache')}
   if(req.method!=='GET'&&req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)throw bad('Bad origin',403);
-  const c={req,res,q:p.searchParams,user:who(req)};
+  const c={req,res,q:p.searchParams,user:await who(req)};
   for(const r of routes){if(r.m!==req.method)continue;const m=r.re.exec(pn);if(m){c.p=m.groups||{};return await r.fn(c)}}
   send(res,404,{error:'Not found'})
 }catch(e){if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'Server error'});else res.end();if(!e.status)console.error(e)}}).listen(PORT,()=>console.log('Eaglebytes app on http://localhost:'+PORT));
-if(E.ADMIN_EMAIL&&E.ADMIN_PASSWORD&&!q('select 1 from users where email=?',E.ADMIN_EMAIL.toLowerCase())){run("insert into users(email,name,hash,role,created_at) values(?,?,?,'admin',?)",E.ADMIN_EMAIL.toLowerCase(),'Admin',hashPw(E.ADMIN_PASSWORD),now());console.log('Admin created: '+E.ADMIN_EMAIL)}
-
-if(E.SEED_DEMO!=='false'&&!q('select 1 from projects limit 1')){
-  const S=[['Northline Pay','Fintech','Payroll dashboard and onboarding','A calmer way to run payroll for small teams. Dashboard, onboarding flow and payslip generation.','CRM'],['Amber & Oak','Retail','Headless store with fast checkout','A fast storefront with a one-page checkout and live stock levels.','Order'],['Verdant Clinic','Wellness','Booking site for a care clinic','Online booking, reminders and a patient portal for a multi-doctor clinic.','Booking'],['Orbit Fit','Product','Marketing site for a training app','Launch site with animated product tour and waitlist.','Web'],['Redwing Studios','Brand','Identity and launch site','Brand identity, design system and a launch website.','Web'],['Skyward Stays','Travel','Search and booking experience','Search, filters and booking for a boutique stay marketplace.','Booking']];
-  for(const[t,c,sm,d,k]of S)save(0,{title:t,category:c,summary:sm,description:d+'\n\nThis is a demo project. Replace it from the admin dashboard.',live_url:'https://example.com',source_code:`// ${t}: sample source (${k})\nexport function start(config) {\n  console.log('Starting ${t}', config);\n}\n`,prompt:`You are a senior engineer. Build "${t}": ${d} Use clear folders, validate all input and write tests.`,published:1,featured:1});
-  console.log('Seeded 6 demo projects (set SEED_DEMO=false to disable)')}
+}
+start().catch(e=>{console.error('Failed to initialize app:',e);process.exit(1)});
