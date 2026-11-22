@@ -7,7 +7,8 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js"
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "migrate:public": "node --env-file-if-exists=.env scripts/migrate-public-data.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1175.0",

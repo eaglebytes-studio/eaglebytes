@@ -9,11 +9,18 @@ const ROOT=__dirname,UP=path.join(ROOT,'uploads'),PUB=path.join(ROOT,'public');
 fs.mkdirSync(UP,{recursive:true});
 const pool=E.DATABASE_URL?new Pool({connectionString:E.DATABASE_URL,max:5}):null;
 const db=pool?null:new DatabaseSync(path.join(ROOT,'data.db'));
-const R2_KEYS=['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET','R2_PUBLIC_URL'];
-const hasR2=R2_KEYS.some(k=>E[k]);
-if(hasR2&&R2_KEYS.some(k=>!E[k])){console.error('Set all R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, and R2_PUBLIC_URL values');process.exit(1)}
-const r2=hasR2?new S3Client({region:'auto',endpoint:`https://${E.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,credentials:{accessKeyId:E.R2_ACCESS_KEY_ID,secretAccessKey:E.R2_SECRET_ACCESS_KEY}}):null;
-const R2_PUBLIC_URL=E.R2_PUBLIC_URL?.replace(/\/+$/,'');
+const STORAGE_KEYS=['AWS_ENDPOINT_URL_S3','AWS_REGION','AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','MEDIA_BUCKET','MEDIA_PUBLIC_URL'];
+const hasStorage=STORAGE_KEYS.some(k=>E[k]);
+if(hasStorage&&STORAGE_KEYS.some(k=>!E[k])){console.error('Set all Neon Object Storage variables: '+STORAGE_KEYS.join(', '));process.exit(1)}
+if(pool&&!hasStorage){console.error('DATABASE_URL requires Neon Object Storage configuration; Render has no persistent local uploads directory');process.exit(1)}
+let MEDIA_PUBLIC_URL='';
+if(hasStorage){try{const endpoint=new URL(E.AWS_ENDPOINT_URL_S3),publicUrl=new URL(E.MEDIA_PUBLIC_URL);
+  if(endpoint.protocol!=='https:'||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||
+    publicUrl.protocol!=='https:'||publicUrl.username||publicUrl.password||publicUrl.search||publicUrl.hash||
+    publicUrl.pathname.replace(/\/+$/,'').split('/').pop()!==E.MEDIA_BUCKET)throw new Error();
+  MEDIA_PUBLIC_URL=publicUrl.toString().replace(/\/+$/,'')
+}catch{console.error('AWS_ENDPOINT_URL_S3 and MEDIA_PUBLIC_URL must be valid HTTPS URLs');process.exit(1)}}
+const storage=hasStorage?new S3Client({region:E.AWS_REGION,endpoint:E.AWS_ENDPOINT_URL_S3,forcePathStyle:true,requestChecksumCalculation:'WHEN_REQUIRED',credentials:{accessKeyId:E.AWS_ACCESS_KEY_ID,secretAccessKey:E.AWS_SECRET_ACCESS_KEY}}):null;
 const SQLITE_SCHEMA=`pragma journal_mode=WAL;pragma foreign_keys=on;
 create table if not exists users(id integer primary key,email text unique not null,name text,hash text not null,role text default 'user',created_at text);
 create table if not exists projects(id integer primary key,slug text unique not null,title text not null,category text,summary text,description text,live_url text,source_code text,prompt text,published integer default 1,created_at text);
@@ -36,8 +43,8 @@ const now=()=>new Date().toISOString();
 const PLANS={monthly:{label:'Monthly',days:30,amount:Math.round((+E.PRICE_MONTHLY||499)*100)},yearly:{label:'Yearly',days:365,amount:Math.round((+E.PRICE_YEARLY||4999)*100)}};
 const MIME={'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif','video/mp4':'.mp4','video/webm':'.webm','video/quicktime':'.mov'};
 const MT={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.svg':'image/svg+xml','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime'};
-const R2_ORIGIN=R2_PUBLIC_URL?new URL(R2_PUBLIC_URL).origin:'';
-const CSP=`default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${R2_ORIGIN}; media-src 'self' blob: ${R2_ORIGIN}; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'`;
+const MEDIA_ORIGIN=MEDIA_PUBLIC_URL?new URL(MEDIA_PUBLIC_URL).origin:'';
+const CSP=`default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${MEDIA_ORIGIN}; media-src 'self' blob: ${MEDIA_ORIGIN}; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'`;
 const DEMO_CSP="sandbox allow-scripts; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
 /* helpers */
 const bad=(m,s=400)=>{const e=new Error(m);e.status=s;return e};
@@ -69,7 +76,7 @@ async function save(id,d){
   if(id){await run(`update projects set ${F.map(k=>k+'=?').join(',')},published=?,featured=?,sort=? where id=?`,...v,pub,fe,so,id);return id}
   let slug=slugify(v[0]);if(await q('select 1 from projects where slug=?',slug))slug+='-'+crypto.randomBytes(2).toString('hex');
   return Number((await run(`insert into projects(slug,${F.join(',')},published,featured,sort,created_at) values(?,${F.map(()=>'?').join(',')},?,?,?,?)`,slug,...v,pub,fe,so,now())).lastInsertRowid)}
-async function dropFiles(rows){await Promise.all(rows.map(async m=>{if(r2)await r2.send(new DeleteObjectCommand({Bucket:E.R2_BUCKET,Key:m.file}));else await fs.promises.rm(path.join(UP,m.file),{force:true})}))}
+async function dropFiles(rows){await Promise.all(rows.map(async m=>{if(storage)await storage.send(new DeleteObjectCommand({Bucket:E.MEDIA_BUCKET,Key:m.file}));else await fs.promises.rm(path.join(UP,m.file),{force:true})}))}
 /* routes */
 const routes=[];const R=(m,p,fn)=>routes.push({m,re:new RegExp('^'+p.replace(/:(\w+)/g,'(?<$1>[^/]+)')+'$'),fn});
 R('POST','/api/register',async c=>{limit(c.req);const d=await body(c.req),email=String(d.email||'').trim().toLowerCase(),pw=String(d.password||'');
@@ -121,9 +128,9 @@ R('POST','/api/admin/projects/:id/media',async c=>{adm(c);if(!await q('select 1 
   const type=(c.req.headers['content-type']||'').split(';')[0].trim().toLowerCase(),ext=MIME[type];if(!ext)throw bad('Allowed: JPG, PNG, WebP, GIF, MP4, WebM, MOV',415);
   const len=+c.req.headers['content-length']||0;if(!len||len>MAXMB*1048576)throw bad(`File too large (max ${MAXMB} MB)`,413);
   const name=crypto.randomBytes(12).toString('hex')+ext,fp=path.join(UP,name);let n=0;
-  const meter=new Transform({transform(ch,enc,cb){n+=ch.length;if(n>MAXMB*1048576)return cb(bad('File too large',413));cb(null,ch)}});
-  try{if(r2)await r2.send(new PutObjectCommand({Bucket:E.R2_BUCKET,Key:name,Body:c.req.pipe(meter),ContentLength:len,ContentType:type}));
-    else await pipeline(c.req,meter,fs.createWriteStream(fp))}catch(e){if(!r2)await fs.promises.rm(fp,{force:true});throw e}
+  const meter=new Transform({transform(ch,enc,cb){n+=ch.length;if(n>MAXMB*1048576)return cb(bad('File too large',413));cb(null,ch)},flush(cb){if(n!==len)return cb(bad('Upload size did not match declared content length'));cb()}});
+  try{if(storage)await storage.send(new PutObjectCommand({Bucket:E.MEDIA_BUCKET,Key:name,Body:c.req.pipe(meter),ContentLength:len,ContentType:type}));
+    else await pipeline(c.req,meter,fs.createWriteStream(fp))}catch(e){if(!storage)await fs.promises.rm(fp,{force:true});throw e}
   const id=Number((await run('insert into media(project_id,kind,file) values(?,?,?)',c.p.id,type.startsWith('video')?'video':'image',name)).lastInsertRowid);send(c.res,200,{id,file:name})});
 R('DELETE','/api/admin/media/:id',async c=>{adm(c);const m=await q('select * from media where id=?',c.p.id);if(m){await dropFiles([m]);await run('delete from media where id=?',m.id)}send(c.res,200,{ok:true})});
 R('GET','/api/admin/users',async c=>{adm(c);const rows=await qa('select id,email,name,role,created_at from users order by id desc');
@@ -151,7 +158,7 @@ http.createServer(async(req,res)=>{try{
     if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);return res.end()}
     if(/\.html$/i.test(pn)){const clean=pn.replace(/index\.html$/i,'').replace(/\.html$/i,'')||'/';res.writeHead(308,{Location:clean+p.search});return res.end()}
     if(pn.startsWith('/uploads/')){const n=pn.slice(9);if(!/^[a-f0-9]{24}\.\w+$/.test(n)){res.writeHead(404);return res.end()}
-      if(r2){res.writeHead(302,{Location:`${R2_PUBLIC_URL}/${encodeURIComponent(n)}`,'Cache-Control':'public, max-age=31536000, immutable'});return res.end()}
+      if(storage){res.writeHead(302,{Location:`${MEDIA_PUBLIC_URL}/${encodeURIComponent(n)}`,'Cache-Control':'public, max-age=31536000, immutable'});return res.end()}
       return file(req,res,path.join(UP,n),'public, max-age=31536000, immutable')}
     const demoRoute=/^\/demo\/([\w-]+)\/?$/.exec(pn);
     if(demoRoute){const fp=path.join(PUB,'demo',demoRoute[1],'index.html');if(!fs.existsSync(fp)){res.writeHead(404);return res.end('Not found')}res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*');return file(req,res,fp,'no-cache')}

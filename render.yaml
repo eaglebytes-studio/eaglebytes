@@ -3,7 +3,7 @@ services:
     name: eaglebytes-app
     runtime: node
     plan: free
-    region: oregon
+    region: ohio
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /
@@ -20,13 +20,15 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
-      - key: R2_ACCOUNT_ID
+      - key: AWS_ENDPOINT_URL_S3
         sync: false
-      - key: R2_ACCESS_KEY_ID
+      - key: AWS_REGION
         sync: false
-      - key: R2_SECRET_ACCESS_KEY
+      - key: AWS_ACCESS_KEY_ID
         sync: false
-      - key: R2_BUCKET
+      - key: AWS_SECRET_ACCESS_KEY
         sync: false
-      - key: R2_PUBLIC_URL
+      - key: MEDIA_BUCKET
+        sync: false
+      - key: MEDIA_PUBLIC_URL
         sync: false

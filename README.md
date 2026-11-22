@@ -17,7 +17,7 @@ One Node.js project that contains the complete Eaglebytes website, the project s
 - Users and subscriptions (grant or revoke access)
 - Enquiries: every submission from the website form is saved here
 
-Local development uses Node's built-in SQLite database and stores uploads in `uploads/`. Render deployment uses Neon PostgreSQL and Cloudflare R2 object storage.
+Local development uses Node's built-in SQLite database and stores uploads in `uploads/`. Render deployment uses Neon PostgreSQL and Neon Object Storage for uploaded media.
 
 ## Run it
 1. Install **Node.js 22.13+**.
@@ -46,10 +46,11 @@ Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` to `.env`. Payments are verified
 
 ## Going live
 - `render.yaml` configures a free Render web service. Connect the GitHub repository and create the service from the Blueprint.
-- Create a Neon PostgreSQL database and a Cloudflare R2 bucket. Add `DATABASE_URL`, the R2 values, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in the Render environment. Render generates `JWT_SECRET`.
-- Configure the R2 bucket's public URL or custom domain and set that base URL as `R2_PUBLIC_URL`. R2 credentials must be scoped to the bucket.
-- The first deployment starts with an empty database. Existing SQLite records and local uploads are not migrated automatically; migrate them separately before switching production traffic.
-- Render's free web service can sleep while idle. Neon and R2 have separate quotas and policies that may change; review their current free-tier limits.
+- Create a Neon PostgreSQL project in a supported Object Storage region, then create an `eaglebytes-media` bucket with `public_read` access. Neon Free currently includes 5 GB of object storage per project; do not upgrade the Neon project if you require a strictly free deployment.
+- Configure the Render environment with the Neon `DATABASE_URL`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `MEDIA_BUCKET`, `MEDIA_PUBLIC_URL`, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD`. Render generates `JWT_SECRET`.
+- `MEDIA_PUBLIC_URL` is the Neon public object URL including the bucket name, for example `https://<branch-id>.storage.c-<N>.<region>.aws.neon.tech/eaglebytes-media`. The S3 endpoint and region are shown in Neon Object Storage settings. Keep storage credentials private; only the bucket's public-read objects are exposed.
+- To migrate public portfolio data, configure the same Neon and storage variables in a local `.env`, start the app once to create the database schema, then run `npm run migrate:public`. This transfers only published project fields and their referenced media files from `data.db` and `uploads/`. It does not migrate user accounts, subscriptions, enquiries, private source code, or prompts. Do not commit `.env`, `data.db`, or `uploads/`.
+- Render's free web service can sleep while idle. Neon Free includes limited database and object-storage quotas; monitor usage and do not upgrade the project if you require a strictly free deployment.
 - For local self-hosting, serve behind HTTPS, set `NODE_ENV=production`, and back up `data.db` and `uploads/`.
 - Enquiries are stored in the dashboard, not emailed. Check Admin > Enquiries regularly or add an email step later.
 
