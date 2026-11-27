@@ -140,6 +140,12 @@ R('POST','/api/admin/users/:id/grant',async c=>{adm(c);const d=await body(c.req)
 R('POST','/api/admin/users/:id/revoke',async c=>{adm(c);await run("update subs set status='revoked' where user_id=? and status='active'",c.p.id);send(c.res,200,{ok:true})});
 /* static */
 function file(req,res,fp,cache){fs.stat(fp,(e,st)=>{if(e||!st.isFile()){res.writeHead(404);return res.end('Not found')}
+  if(path.extname(fp)==='.html'){return fs.readFile(fp,(readErr,content)=>{if(readErr){res.writeHead(500);return res.end('Server error')}
+    const guard=Buffer.from('<script src="/interaction-guard.js" defer></script>');
+    const html=content.toString('utf8'),body=html.search(/<\/body\s*>/i),end=html.search(/<\/html\s*>/i);
+    const at=body>=0?body:end>=0?end:html.length,output=Buffer.concat([Buffer.from(html.slice(0,at)),guard,Buffer.from(html.slice(at))]);
+    const headers={'Content-Type':MT['.html'],'Cache-Control':cache,'X-Content-Type-Options':'nosniff','Content-Length':output.length};
+    res.writeHead(200,headers);if(req.method==='HEAD')return res.end();res.end(output)})}
   const h={'Content-Type':MT[path.extname(fp)]||'application/octet-stream','Accept-Ranges':'bytes','Cache-Control':cache,'X-Content-Type-Options':'nosniff'};let s=0,en=st.size-1,code=200;
   const m=/bytes=(\d*)-(\d*)/.exec(req.headers.range||'');
   if(m&&(m[1]||m[2])){if(m[1]){s=+m[1];if(m[2])en=Math.min(+m[2],en)}else s=Math.max(0,st.size-+m[2]);if(s>en){res.writeHead(416,{'Content-Range':'bytes */'+st.size});return res.end()}code=206;h['Content-Range']=`bytes ${s}-${en}/${st.size}`}
