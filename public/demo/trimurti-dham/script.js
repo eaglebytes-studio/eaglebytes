@@ -9,7 +9,7 @@ const CH=[
  {id:'vishnu',n:'II',role:'The Preserver',deva:'विष्णु',name:'Vishnu',gl:'sthiti · preservation',word:'स्थिति',g:'L',r:'r',h:'The wheel that *holds* the worlds in place',b:'Vishnu sustains what has been made. When the balance tips he descends as an avatar to restore it, and the Sudarshana Chakra, his discus, turns at his finger.',f:[['Consort','Lakshmi'],['Mount','Garuda, the eagle'],['Emblems','Discus, conch, mace, lotus']]},
  {id:'shiva',n:'III',role:'The Dissolver',deva:'शिव',name:'Shiva',gl:'samhara · dissolution',word:'संहार',g:'R',r:'',h:'What ends, so that it may *begin* again',b:'Shiva dissolves the worlds at the close of each cycle so that creation can start over. His trident is often read as the three acts, and the drum tied to it is said to sound the rhythm of creation.',f:[['Consort','Parvati'],['Mount','Nandi, the bull'],['Emblems','Trident, drum, the crescent moon']]}];
 const band=d=>`<div class="band" aria-hidden="true"><div class="mq" data-marquee="${d}">${[...Array(3)].map(()=>[['सृष्टि',1],['Creation'],['स्थिति',1],['Preservation'],['संहार',1],['Dissolution']].map(([t,v])=>`<span><span class="${v?'dv gilt':'en'}">${t}</span><s></s></span>`).join('')).join('')}</div></div>`;
-$('#app').innerHTML=`<section class="ch hero" data-chapter data-hero id="hero" data-i="0"><div class="panel" data-panel><video class="hero-video" autoplay muted loop playsinline preload="auto" aria-hidden="true" tabindex="-1"><source src="assets/trimurti-web.mp4" type="video/mp4"></video><p class="t" data-title>Trimurti</p>
+$('#app').innerHTML=`<section class="ch hero" data-chapter data-hero id="hero" data-i="0"><div class="panel" data-panel><p class="t" data-title>Trimurti</p>
 <h1 aria-label="One reality, three faces">${wd('One reality, *three* faces')}</h1><p data-rise>To create, to sustain, to dissolve. Three acts of one cosmos, and the three forms that hold them.</p>
 <div class="cue eyebrow" data-rise><s></s>Scroll</div></div></section>`+band(1)+
 CH.map((c,i)=>`<section class="ch" data-chapter id="${c.id}" data-i="${i+1}"><div class="panel" data-panel><span class="ghost ${c.g}" data-ghost data-dir="${c.g==='L'?1:-1}" aria-hidden="true">${c.word}</span>
@@ -167,7 +167,7 @@ gsap.registerPlugin(ScrollTrigger);
 let lenis;if(window.Lenis&&!rm){lenis=new Lenis({lerp:.09});lenis.on('scroll',ScrollTrigger.update);gsap.ticker.add(t=>lenis.raf(t*1000));gsap.ticker.lagSmoothing(0)}
 $$('a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{const t=$(a.getAttribute('href'));if(!t)return;e.preventDefault();lenis?lenis.scrollTo(t):t.scrollIntoView({behavior:'smooth'})}));
 const sm3=e=>e*e*(3-2*e),chs=$$('[data-chapter]'),rail=$$('#rail li');
-chs.forEach((el,t)=>{if(t)ScrollTrigger.create({trigger:el,start:'top 130%',end:'top 20%',onUpdate:s=>{xT=t-1+sm3(s.progress)}});
+chs.forEach((el,t)=>{if(t)ScrollTrigger.create({trigger:el,start:'top 130%',end:'top 20%',onUpdate:s=>{if(s.progress>0)xT=t-1+sm3(s.progress)},onLeaveBack:()=>{xT=t-1}});
  ScrollTrigger.create({trigger:el,start:'top 55%',end:'bottom 55%',onToggle:s=>{if(s.isActive){cur=t;rail.forEach((l,k)=>l.classList.toggle('on',k===t))}}})});
 ScrollTrigger.create({start:60,onToggle:s=>$('#hd').classList.toggle('s',s.isActive)});
 if(!rm){
