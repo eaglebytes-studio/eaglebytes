@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "sources": {
+    "553588c42fa27378c55eeb31.mp4": {
+      "sourceBytes": 22087432,
+      "sourceSha256": "c5017817eb98dde4b8a2631caee17075b4e1358d0187a8d9356e4f18a96ce2fa",
+      "durationSeconds": 85.1,
+      "sourceVideo": {
+        "duration": 85.1,
+        "width": 1898,
+        "height": 910,
+        "frameRate": "30/1",
+        "codec": "h264"
+      },
+      "desktop": {
+        "file": "553588c42fa27378c55eeb31-desktop-c8dd0ccd04ed.mp4",
+        "url": "/media/optimized/553588c42fa27378c55eeb31-desktop-c8dd0ccd04ed.mp4",
+        "bytes": 4447629,
+        "sha256": "c8dd0ccd04ed"
+      },
+      "mobile": {
+        "file": "553588c42fa27378c55eeb31-mobile-c22a905f25e8.mp4",
+        "url": "/media/optimized/553588c42fa27378c55eeb31-mobile-c22a905f25e8.mp4",
+        "bytes": 1549976,
+        "sha256": "c22a905f25e8"
+      },
+      "poster": {
+        "file": "553588c42fa27378c55eeb31-poster-023484c38fd7.webp",
+        "url": "/media/optimized/553588c42fa27378c55eeb31-poster-023484c38fd7.webp",
+        "bytes": 37108,
+        "sha256": "023484c38fd7"
+      }
+    },
+    "652b78cee6b4ca3bdf5b8527.mp4": {
+      "sourceBytes": 21493370,
+      "sourceSha256": "4805f0e5acaebae76c31219db437c71dad0a73807c8e466924d07ae2e908ffb6",
+      "durationSeconds": 46.8,
+      "sourceVideo": {
+        "duration": 46.8,
+        "width": 1900,
+        "height": 912,
+        "frameRate": "30/1",
+        "codec": "h264"
+      },
+      "desktop": {
+        "file": "652b78cee6b4ca3bdf5b8527-desktop-ba638eb35ef0.mp4",
+        "url": "/media/optimized/652b78cee6b4ca3bdf5b8527-desktop-ba638eb35ef0.mp4",
+        "bytes": 3808931,
+        "sha256": "ba638eb35ef0"
+      },
+      "mobile": {
+        "file": "652b78cee6b4ca3bdf5b8527-mobile-52b04ab12c9a.mp4",
+        "url": "/media/optimized/652b78cee6b4ca3bdf5b8527-mobile-52b04ab12c9a.mp4",
+        "bytes": 1332131,
+        "sha256": "52b04ab12c9a"
+      },
+      "poster": {
+        "file": "652b78cee6b4ca3bdf5b8527-poster-20b33482d928.webp",
+        "url": "/media/optimized/652b78cee6b4ca3bdf5b8527-poster-20b33482d928.webp",
+        "bytes": 61310,
+        "sha256": "20b33482d928"
+      }
+    },
+    "8a4ff8dafcd8c2230c3545b9.mp4": {
+      "sourceBytes": 16680494,
+      "sourceSha256": "4d997bd8a7591f4d7023d11f2589f4822a9a2ce365085efddc459ae8fb738f7b",
+      "durationSeconds": 67.3,
+      "sourceVideo": {
+        "duration": 67.3,
+        "width": 1900,
+        "height": 906,
+        "frameRate": "30/1",
+        "codec": "h264"
+      },
+      "desktop": {
+        "file": "8a4ff8dafcd8c2230c3545b9-desktop-ec1c2e584d9c.mp4",
+        "url": "/media/optimized/8a4ff8dafcd8c2230c3545b9-desktop-ec1c2e584d9c.mp4",
+        "bytes": 5531698,
+        "sha256": "ec1c2e584d9c"
+      },
+      "mobile": {
+        "file": "8a4ff8dafcd8c2230c3545b9-mobile-f7ff85b540cb.mp4",
+        "url": "/media/optimized/8a4ff8dafcd8c2230c3545b9-mobile-f7ff85b540cb.mp4",
+        "bytes": 2055508,
+        "sha256": "f7ff85b540cb"
+      },
+      "poster": {
+        "file": "8a4ff8dafcd8c2230c3545b9-poster-0f11a2eb6774.webp",
+        "url": "/media/optimized/8a4ff8dafcd8c2230c3545b9-poster-0f11a2eb6774.webp",
+        "bytes": 33744,
+        "sha256": "0f11a2eb6774"
+      }
+    },
+    "bc75578f1de65b8dbbcb3059.mp4": {
+      "sourceBytes": 18344928,
+      "sourceSha256": "748616aac8027f3c63c2a985e2786ea17757cc9e22a7b14365f9354d2cc914bc",
+      "durationSeconds": 76.9,
+      "sourceVideo": {
+        "duration": 76.9,
+        "width": 1898,
+        "height": 906,
+        "frameRate": "30/1",
+        "codec": "h264"
+      },
+      "desktop": {
+        "file": "bc75578f1de65b8dbbcb3059-desktop-2e46ac3c98fa.mp4",
+        "url": "/media/optimized/bc75578f1de65b8dbbcb3059-desktop-2e46ac3c98fa.mp4",
+        "bytes": 5581385,
+        "sha256": "2e46ac3c98fa"
+      },
+      "mobile": {
+        "file": "bc75578f1de65b8dbbcb3059-mobile-1b1af4effa66.mp4",
+        "url": "/media/optimized/bc75578f1de65b8dbbcb3059-mobile-1b1af4effa66.mp4",
+        "bytes": 2153789,
+        "sha256": "1b1af4effa66"
+      },
+      "poster": {
+        "file": "bc75578f1de65b8dbbcb3059-poster-1a14b4a0b368.webp",
+        "url": "/media/optimized/bc75578f1de65b8dbbcb3059-poster-1a14b4a0b368.webp",
+        "bytes": 28976,
+        "sha256": "1a14b4a0b368"
+      }
+    },
+    "d615b5d15ec1c505777f636e.mp4": {
+      "sourceBytes": 15252412,
+      "sourceSha256": "c351faa6768f90fcf715f89e6c9ed35f641636a8747a920924b4a0b8e6351c4f",
+      "durationSeconds": 52.633333,
+      "sourceVideo": {
+        "duration": 52.633333,
+        "width": 1898,
+        "height": 912,
+        "frameRate": "30/1",
+        "codec": "h264"
+      },
+      "desktop": {
+        "file": "d615b5d15ec1c505777f636e-desktop-f1f5dc571e06.mp4",
+        "url": "/media/optimized/d615b5d15ec1c505777f636e-desktop-f1f5dc571e06.mp4",
+        "bytes": 2890721,
+        "sha256": "f1f5dc571e06"
+      },
+      "mobile": {
+        "file": "d615b5d15ec1c505777f636e-mobile-135940c47677.mp4",
+        "url": "/media/optimized/d615b5d15ec1c505777f636e-mobile-135940c47677.mp4",
+        "bytes": 1045052,
+        "sha256": "135940c47677"
+      },
+      "poster": {
+        "file": "d615b5d15ec1c505777f636e-poster-6b7cfe556024.webp",
+        "url": "/media/optimized/d615b5d15ec1c505777f636e-poster-6b7cfe556024.webp",
+        "bytes": 34392,
+        "sha256": "6b7cfe556024"
+      }
+    },
+    "dded07f9866ce1f0c5deabbb.mp4": {
+      "sourceBytes": 24596810,
+      "sourceSha256": "65bd515a7dbf2d03b93604f4445666cd59fc3aa447a843fd404b4fcdd1367629",
+      "durationSeconds": 78.6,
+      "sourceVideo": {
+        "duration": 78.6,
+        "width": 1900,
+        "height": 910,
+        "frameRate": "30/1",
+        "codec": "h264"
+      },
+      "desktop": {
+        "file": "dded07f9866ce1f0c5deabbb-desktop-130081cdb5fb.mp4",
+        "url": "/media/optimized/dded07f9866ce1f0c5deabbb-desktop-130081cdb5fb.mp4",
+        "bytes": 7814378,
+        "sha256": "130081cdb5fb"
+      },
+      "mobile": {
+        "file": "dded07f9866ce1f0c5deabbb-mobile-69aaafd12c5b.mp4",
+        "url": "/media/optimized/dded07f9866ce1f0c5deabbb-mobile-69aaafd12c5b.mp4",
+        "bytes": 3008205,
+        "sha256": "69aaafd12c5b"
+      },
+      "poster": {
+        "file": "dded07f9866ce1f0c5deabbb-poster-0fb954fab9be.webp",
+        "url": "/media/optimized/dded07f9866ce1f0c5deabbb-poster-0fb954fab9be.webp",
+        "bytes": 36652,
+        "sha256": "0fb954fab9be"
+      }
+    },
+    "e9aea33791daf79189b3f6eb.mp4": {
+      "sourceBytes": 7847248,
+      "sourceSha256": "eaa5bca225142b499d99b816a7846a1d4a361694000744ba3da8f218fe7c483d",
+      "durationSeconds": 30.3,
+      "sourceVideo": {
+        "duration": 30.3,
+        "width": 1862,
+        "height": 814,
+        "frameRate": "30/1",
+        "codec": "h264"
+      },
+      "desktop": {
+        "file": "e9aea33791daf79189b3f6eb-desktop-1a94bbab840d.mp4",
+        "url": "/media/optimized/e9aea33791daf79189b3f6eb-desktop-1a94bbab840d.mp4",
+        "bytes": 2141132,
+        "sha256": "1a94bbab840d"
+      },
+      "mobile": {
+        "file": "e9aea33791daf79189b3f6eb-mobile-86c5c445dcac.mp4",
+        "url": "/media/optimized/e9aea33791daf79189b3f6eb-mobile-86c5c445dcac.mp4",
+        "bytes": 859700,
+        "sha256": "86c5c445dcac"
+      },
+      "poster": {
+        "file": "e9aea33791daf79189b3f6eb-poster-1a0a49ed4718.webp",
+        "url": "/media/optimized/e9aea33791daf79189b3f6eb-poster-1a0a49ed4718.webp",
+        "bytes": 29682,
+        "sha256": "1a0a49ed4718"
+      }
+    }
+  }
+}

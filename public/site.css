@@ -1,4 +1,3 @@
-@import url('/style.css');
 html{scroll-behavior:smooth;scroll-padding-top:80px}body{overflow-x:hidden}
 main.pg{padding-top:96px;min-height:70vh}
 h1,h2{line-height:.95}

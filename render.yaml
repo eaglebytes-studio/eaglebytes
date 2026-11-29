@@ -7,7 +7,6 @@ services:
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /
-    # Automatically redirect apex and HTTP traffic inside the application.
     envVars:
       - key: NODE_ENV
         value: production
@@ -15,8 +14,6 @@ services:
         value: GTM-T7KT6JZ8
       - key: INDEXNOW_KEY
         sync: false
-      - key: GTM_ID
-        value: GTM-T7KT6JZ8
       - key: SEED_DEMO
         value: "false"
       - key: JWT_SECRET

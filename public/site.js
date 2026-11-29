@@ -9,12 +9,13 @@ const SVC=[["Web","Website Design & Development","Sites that load fast and conve
 ["Growth","SEO & SEM","Be found when it matters.","Organic and paid search working together. SEO builds lasting visibility while SEM brings qualified visitors from day one.",["SEO: technical audit and site-health fixes","SEO: keyword research, on-page work and content","SEO: local SEO and Google Business Profile","SEM: Google Ads setup, keywords and ad copy","SEM: conversion tracking, bid management and testing","Transparent reports on rankings, traffic and leads"]]];
 const PAL=[['#0f1d3a','#2d54d8'],['#f4b860','#c4561a'],['#17806d','#0a3d3b'],['#7b5bd6','#2b1a63'],['#d9544d','#6b1b2e'],['#5ab0e0','#1b4d7a'],['#14211f','#2b7a68'],['#1d2a4d','#9db4ff']];
 const art=p=>{let n=0;for(const c of p.slug)n=(n*31+c.charCodeAt(0))>>>0;const[a,b]=PAL[n%PAL.length];return h('div',{class:'shot',style:`--a:${a};--b:${b}`},h('span',0,p.title),h('em'),h('b',0,p.title))};
-const cover=p=>p.cover?mediaEl(p.cover,{alt:p.title,autoplay:true,loop:true}):art(p);
+const cover=(p,o={autoplay:true,loop:true})=>p.cover?mediaEl(p.cover,{alt:p.title,...o}):art(p);
 const app=document.getElementById('app'),navEl=document.getElementById('nav'),dropEl=document.getElementById('drop'),footEl=document.getElementById('foot');
 let showCookieSettings=()=>{};
 const GTM_ID=window.GTM_ID||'GTM-T7KT6JZ8';
 function setAnalyticsConsent(allowed){
  window.gtag('consent','update',{analytics_storage:allowed?'granted':'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+ if(allowed)window.loadTagManager();
 }
 const closeDrop=()=>{dropEl.classList.remove('open');const b=document.getElementById('mb');b&&b.setAttribute('aria-expanded','false')};
 function drawNav(){const u=ME.user,L=[['/portfolio','Portfolio'],['/services','Services'],['/solutions','Solutions'],['/about','About'],['/pricing','Pricing']];
@@ -112,7 +113,7 @@ async portfolio(){document.title='Portfolio – Eaglebytes';const d=await api('/
    if(live)try{const u=new URL(live,location.origin);address=(live.startsWith('/')?'eaglebytes.in':u.hostname.replace(/^www\./,''))+u.pathname.replace(/\/$/,'')}catch{}
    const index=String(d.projects.indexOf(p)+1).padStart(2,'0');
    return h('article',{class:'card portfolio-card'},
-    h('a',{class:'portfolio-cover',href:detail,'aria-label':'View '+p.title+' project details'},h('div',{class:'box'},cover(p),address&&h('span',{class:'url-chip'},address))),
+    h('a',{class:'portfolio-cover',href:detail,'aria-label':'View '+p.title+' project details'},h('div',{class:'box'},cover(p,{autoplay:false,loop:true,previewOnHover:true}),address&&h('span',{class:'url-chip'},address))),
     h('div',{class:'portfolio-meta'},h('div',{class:'portfolio-copy'},h('a',{class:'portfolio-title',href:detail},h('small',0,index),h('h3',0,p.title)),h('p',0,p.summary||p.category||'Website')),
      h('a',{class:'portfolio-arrow',href:live||detail,target:live?'_blank':null,rel:live?'noopener noreferrer':null,'aria-label':live?'Open '+p.title+' live website':'View '+p.title+' project details'},'↗'))
    )}):[h('div',{class:'empty'},'No projects found.')]))};
@@ -122,8 +123,8 @@ async portfolio(){document.title='Portfolio – Eaglebytes';const d=await api('/
 async project(){const slug=decodeURIComponent(location.pathname.split('/').pop());let p;
  try{p=await api('/projects/'+encodeURIComponent(slug))}catch(e){return app.replaceChildren(h('div',{class:'wrap empty'},e.message,' ',h('a',{href:'/portfolio'},'Back to portfolio')))}
  document.title=p.title+' – Eaglebytes';const view=h('div',{class:'view'}),thumbs=h('div',{class:'thumbs'});
- const show=i=>{const m=p.media[i],continuous=p.slug==='trimurti-dham'&&m?.kind==='video';view.replaceChildren(m?mediaEl(m,{controls:!continuous,autoplay:continuous,loop:continuous,alt:p.title}):h('div',{style:'height:100%'},art(p)));[...thumbs.children].forEach((b,j)=>b.classList.toggle('on',i===j))};
- p.media.forEach((m,i)=>thumbs.append(h('button',{type:'button','aria-label':'Show media '+(i+1),onclick:()=>show(i)},mediaEl(m))));show(0);
+ const show=i=>{const m=p.media[i],continuous=p.slug==='trimurti-dham'&&m?.kind==='video';view.replaceChildren(m?mediaEl(m,{controls:!continuous,loadOnView:!continuous,autoplay:continuous,loop:continuous,alt:p.title}):h('div',{style:'height:100%'},art(p)));[...thumbs.children].forEach((b,j)=>b.classList.toggle('on',i===j))};
+ p.media.forEach((m,i)=>{const thumb=m.kind==='video'?h('img',{src:m.optimization?.poster?.url||'/media/video-poster-placeholder.svg',alt:'',loading:'lazy',decoding:'async'}):mediaEl(m,{alt:p.title});thumbs.append(h('button',{type:'button','aria-label':'Show media '+(i+1),onclick:()=>show(i)},thumb))});show(0);
  app.replaceChildren(h('div',{class:'wrap'},h('div',{class:'detail'},h('div',0,view,p.media.length>1&&thumbs),
   h('div',{class:'info'},h('a',{href:'/portfolio',class:'muted'},'← All projects'),h('div',{class:'cat',style:'margin-top:14px'},p.category||'Project'),h('h1',0,p.title),h('p',{class:'muted'},p.summary),h('div',{class:'desc'},p.description),
    p.demo_url&&h('a',{class:'btn',href:p.demo_url,target:'_blank',rel:'noopener noreferrer'},'Open live demo ↗'),

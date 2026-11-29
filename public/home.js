@@ -1,6 +1,6 @@
 (function(){
 const heroVideo=document.querySelector('.mhero video'),heroSound=document.getElementById('heroSound');
-if(heroVideo&&heroSound)heroSound.addEventListener('click',()=>{heroVideo.muted=!heroVideo.muted;heroSound.setAttribute('aria-pressed',String(!heroVideo.muted));heroSound.textContent=heroVideo.muted?'Turn sound on':'Turn sound off'});
+if(heroVideo&&heroSound)heroSound.addEventListener('click',()=>{heroVideo.muted=!heroVideo.muted;heroSound.setAttribute('aria-pressed',String(!heroVideo.muted));heroSound.textContent=heroVideo.muted?'Turn sound on':'Turn sound off';if(heroVideo.paused)window.EaglebytesMedia.play(heroVideo)});
 const sel=document.getElementById('work'),tr=document.getElementById('track'),mobile=matchMedia('(max-width: 700px)');let sl=[],P=[],N=0,last=-1,observer;
 const pad=n=>(n<10?'0':'')+n,$=i=>document.getElementById(i);
 function setCap(i){const p=P[i],a=$('capl'),v=$('capv'),live=p.live_url||p.demo_url;$('capn').replaceChildren(h('b',0,pad(i+1)),p.category||'Project');$('capt').textContent=p.title;$('capd').textContent=p.summary||'';
@@ -19,7 +19,7 @@ ready.then(async()=>{
   sel.style.height='auto';
   sel.replaceChildren(h('div',{class:'wrap work-empty'},h('span',{class:'eyebrow'},'Selected work'),h('h2',0,'Our work could not be loaded.'),h('p',0,'Please check your connection and try again.'),h('button',{class:'btn',type:'button',onclick:()=>location.reload()},'Try again')));
  }else if(N){
-  sl=P.map(p=>{const live=p.live_url||p.demo_url;return h('a',{class:'slide',href:live||'/project/'+p.slug,target:live?'_blank':null,rel:live?'noopener noreferrer':null,'aria-label':live?'Open '+p.title+' live demo':'View '+p.title+' project details'},cover(p))});tr.replaceChildren(...sl);
+  sl=P.map(p=>{const live=p.live_url||p.demo_url;return h('a',{class:'slide',href:live||'/project/'+p.slug,target:live?'_blank':null,rel:live?'noopener noreferrer':null,'aria-label':live?'Open '+p.title+' live demo':'View '+p.title+' project details'},cover(p,{autoplay:false,loop:true,previewOnHover:true}))});tr.replaceChildren(...sl);
   let t=false;addEventListener('scroll',()=>{if(!t){t=true;requestAnimationFrame(()=>{slide();t=false})}},{passive:true});addEventListener('resize',setLayout);setLayout();
  }else{
   sel.style.height='auto';
