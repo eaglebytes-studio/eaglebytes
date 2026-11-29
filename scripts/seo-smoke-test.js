@@ -68,6 +68,12 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
 
     const home=await request(port,'/');
     assert.equal(home.status,200);assert.match(home.body,/<link rel="canonical" href="https:\/\/www\.eaglebytes\.in\/">/);
+    const csp=Object.fromEntries(home.headers['content-security-policy'].split(';').map(directive=>{const[name,...sources]=directive.trim().split(/\s+/);return[name,sources]}));
+    assert.ok(csp['img-src'].includes('https://www.googletagmanager.com'),'img-src should allow GTM tracking images');
+    assert.ok(csp['script-src'].includes('https://www.googletagmanager.com'),'script-src should allow GTM');
+    assert.ok(csp['connect-src'].includes('https://www.googletagmanager.com'),'connect-src should allow GTM');
+    assert.ok(csp['connect-src'].includes('https://*.google-analytics.com'),'connect-src should allow GA collection endpoints');
+    assert.ok(csp['frame-src'].includes('https://www.googletagmanager.com'),'frame-src should allow GTM');
     assert.match(home.body,/<meta name="robots" content="index,follow/);
     assert.match(home.body,/<script type="application\/ld\+json">[\s\S]*"@type":"WebPage"/);
     assert.match(home.body,/hero-mobile-[a-f0-9]{12}\.mp4/);
