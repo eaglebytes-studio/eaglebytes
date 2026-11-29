@@ -296,12 +296,17 @@ function file(req,res,fp,cache,metadata,status=200){fs.stat(fp,(e,st)=>{if(e||!s
   res.writeHead(code,h);if(req.method==='HEAD')return res.end();
   const stream=fs.createReadStream(fp,{start:s,end:en});if(useGzip)stream.pipe(zlib.createGzip()).pipe(res);else stream.pipe(res)})}
 async function start(){
+try{
 await initDb();
 if(E.ADMIN_EMAIL&&E.ADMIN_PASSWORD&&!await q('select 1 from users where email=?',E.ADMIN_EMAIL.toLowerCase())){await run("insert into users(email,name,hash,role,created_at) values(?,?,?,'admin',?)",E.ADMIN_EMAIL.toLowerCase(),'Admin',hashPw(E.ADMIN_PASSWORD),now());console.log('Admin created: '+E.ADMIN_EMAIL)}
 if(E.SEED_DEMO!=='false'&&!await q('select 1 from projects limit 1')){
   const S=[['Northline Pay','Fintech','Payroll dashboard and onboarding','A calmer way to run payroll for small teams. Dashboard, onboarding flow and payslip generation.','CRM'],['Amber & Oak','Retail','Headless store with fast checkout','A fast storefront with a one-page checkout and live stock levels.','Order'],['Verdant Clinic','Wellness','Booking site for a care clinic','Online booking, reminders and a patient portal for a multi-doctor clinic.','Booking'],['Orbit Fit','Product','Marketing site for a training app','Launch site with animated product tour and waitlist.','Web'],['Redwing Studios','Brand','Identity and launch site','Brand identity, design system and a launch website.','Web'],['Skyward Stays','Travel','Search and booking experience','Search, filters and booking for a boutique stay marketplace.','Booking']];
   for(const[t,c,sm,d,k]of S)await save(0,{title:t,category:c,summary:sm,description:d+'\n\nThis is a demo project. Replace it from the admin dashboard.',live_url:'https://example.com',source_code:`// ${t}: sample source (${k})\nexport function start(config) {\n  console.log('Starting ${t}', config);\n}\n`,prompt:`You are a senior engineer. Build "${t}": ${d} Use clear folders, validate all input and write tests.`,published:1,featured:1});
   console.log('Seeded 6 demo projects (set SEED_DEMO=false to disable)')}
+}catch(error){
+  if(!pool||error.code!=='53000'||!/quota/i.test(error.message||''))throw error;
+  console.error('Neon quota exceeded during database startup; continuing with static routes. Database-backed requests may fail until the quota is restored.',error.message)
+}
 http.createServer(async(req,res)=>{try{
   res.setHeader('Content-Security-Policy',CSP);res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');
   const p=new URL(req.url,'http://x'),pn=decodeURIComponent(p.pathname);

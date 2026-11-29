@@ -45,6 +45,7 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
     for(const name of fs.readdirSync(optimizedDir))fs.copyFileSync(path.join(optimizedDir,name),path.join(temp,'public','media','optimized',name));
   }
   const child=spawn(process.execPath,[path.join(temp,'server.js')],{cwd:temp,stdio:'ignore',env:{...process.env,JWT_SECRET:'seo-smoke-test-secret-string-123456',PORT:String(port),SEED_DEMO:'false',DATABASE_URL:'',AWS_ENDPOINT_URL_S3:'',AWS_REGION:'',AWS_ACCESS_KEY_ID:'',AWS_SECRET_ACCESS_KEY:'',MEDIA_BUCKET:'',MEDIA_PUBLIC_URL:'',INDEXNOW_KEY:'seo-test-key-12345',NODE_PATH:path.join(root,'node_modules')}});
+  let quotaChild;
   try{
     let ready=false;
     for(let i=0;i<80;i++){
@@ -172,8 +173,31 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
 
     const redirect=await request(port,'/about?src=test',{'X-Forwarded-Host':'eaglebytes.in','X-Forwarded-Proto':'https'});
     assert.equal(redirect.status,308);assert.equal(redirect.headers.location,'https://www.eaglebytes.in/about?src=test');
-    console.log('SEO/media smoke checks passed: robots, sitemap, public/private metadata, published-project filtering, 404, consent-gated analytics, media manifest, lazy demo sources, immutable caching, gzip, validators, ranges and host redirect.');
+
+    child.kill();
+    await new Promise(resolve=>{if(child.exitCode!==null)resolve();else child.once('exit',resolve)});
+    const mockPg=path.join(temp,'node_modules','pg');
+    fs.mkdirSync(mockPg,{recursive:true});
+    fs.writeFileSync(path.join(mockPg,'index.js'),"class Pool { async query(){ const error=new Error('The account or project has exceeded the quota'); error.code='53000'; throw error; } } module.exports={Pool};");
+    quotaChild=spawn(process.execPath,[path.join(temp,'server.js')],{cwd:temp,stdio:'ignore',env:{...process.env,JWT_SECRET:'quota-smoke-test-secret-string-123456',PORT:String(port),SEED_DEMO:'false',DATABASE_URL:'postgres://quota-test',AWS_ENDPOINT_URL_S3:'https://storage.example.test',AWS_REGION:'us-east-1',AWS_ACCESS_KEY_ID:'test-access-key',AWS_SECRET_ACCESS_KEY:'test-secret-key',MEDIA_BUCKET:'eaglebytes-test',MEDIA_PUBLIC_URL:'https://media.example.test/eaglebytes-test',NODE_PATH:path.join(root,'node_modules')}});
+    let quotaReady=false;
+    for(let i=0;i<80;i++){
+      if(quotaChild.exitCode!==null)throw new Error(`Quota test server exited with ${quotaChild.exitCode}`);
+      try{const response=await request(port,'/');if(response.status===200){quotaReady=true;break}}catch{}
+      await new Promise(resolve=>setTimeout(resolve,125));
+    }
+    assert.equal(quotaReady,true,'Neon quota errors should not prevent static pages from starting');
+    const quotaHome=await request(port,'/');
+    assert.ok(quotaHome.headers['content-security-policy'].split(';').some(directive=>directive.trim().startsWith('img-src ')&&directive.includes('https://www.googletagmanager.com')));
+    const quotaProjects=await request(port,'/api/projects');
+    assert.equal(quotaProjects.status,500,'database-backed requests should remain explicit failures while Neon is unavailable');
+    assert.equal(JSON.parse(quotaProjects.body).error,'Server error');
+    const quotaSitemap=await request(port,'/sitemap.xml');
+    assert.equal(quotaSitemap.status,200,'the static sitemap should remain available while Neon is unavailable');
+    assert.match(quotaSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/<\/loc>/);
+    console.log('SEO/media smoke checks passed: CSP, quota-tolerant static startup, explicit database errors, robots, sitemap, consent-gated analytics, media delivery, caching, gzip, validators, ranges and redirects.');
   }finally{
+    if(quotaChild){quotaChild.kill();await new Promise(resolve=>{if(quotaChild.exitCode!==null)resolve();else quotaChild.once('exit',resolve)})}
     child.kill();
     await new Promise(resolve=>{if(child.exitCode!==null)resolve();else child.once('exit',resolve)});
     fs.rmSync(temp,{recursive:true,force:true});
