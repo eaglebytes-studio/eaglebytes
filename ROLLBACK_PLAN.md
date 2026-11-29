@@ -1,28 +1,23 @@
-# EagleBytes performance rollback plan
+# EagleBytes rollback plan
 
-## Safety baseline
+## Current release state
 
-The application changes have not been pushed or deployed. With the user's approval, Cache-Control metadata was updated on the seven public Neon video objects; their content lengths, MIME types, and sampled byte ranges were verified unchanged. No Neon database rows/schema or source video bytes were modified. No database rollback or schema migration is required.
+Commit `d776ade` is live on the Render-backed site. The production `/api/projects` endpoint currently returns HTTP 500. A read-only connection using the configured Neon URL returned PostgreSQL `53000` with an account/project quota message, so quota exhaustion is the likely cause; no paid upgrade was made. Do not treat this as proof that the new application query is error-free until the database is available and the endpoint is retested.
 
-## If a Render deployment causes a regression
+The only approved Neon change was a Cache-Control metadata update on seven public video objects. Their Content-Length, MIME type and sampled byte ranges were verified unchanged. No database rows/schema or source video bytes were changed.
 
-1. In the Render service dashboard, redeploy the last known-good deployment. Confirm the production homepage, API, admin login, lead forms and public media behavior have recovered.
-2. If a code fix is preferable, prepare a narrowly scoped follow-up and redeploy after review. If the changes were committed in discrete commits, revert only the performance commit(s); do not reset the branch or roll back unrelated SEO/privacy/user changes.
-3. Keep the newly generated content-hashed assets in place during the rollback. Old deployed HTML/server code will stop referencing them; deleting assets is unnecessary and could break cached clients.
-4. If the regression is isolated to video mapping, restore the previous server/API mapping and browser scripts together. Do not change Neon rows or delete source objects as a rollback measure.
-5. Verify the known-good version over HTTPS and through Cloudflare. Check the homepage, one published project, media playback, `/robots.txt`, `/sitemap.xml`, API responses, forms, admin/private route headers, and consent-gated analytics.
+## If a Render regression is confirmed
 
-## If local optimization fails before deployment
+1. In the Render service dashboard, redeploy the last known-good deployment. Confirm the production homepage, API, admin login, lead forms and public media behavior.
+2. Before reverting code, distinguish a code regression from Neon quota exhaustion. The deployed page and media assets are responding; the project API currently fails while Neon reports quota exhaustion.
+3. If code rollback is required, restore the previous Render deployment or revert only the relevant application commit. Do not reset the branch or roll back unrelated SEO/privacy/user changes.
+4. Keep generated content-hashed assets during rollback; previous HTML/server versions will stop referencing them. Do not delete the original Neon objects.
+5. Recheck homepage, `/api/projects`, one published project, `/robots.txt`, `/sitemap.xml`, media playback/ranges, forms, private route headers and consent-gated analytics.
 
-- Stop before deployment; production is unaffected.
-- Keep original assets and the local source-audit copy unchanged. Regenerate derivatives from a separate input copy with `npm run optimize:media -- --input-dir "C:\path\to\source-videos"`.
-- If a derivative is visually poor, regenerate and review it locally; do not lower quality or alter production media to meet a file-size target.
-- The server can continue serving original Neon URLs if derivative mapping is removed/reverted. Test this behavior against the isolated local fixture before any production change.
+## Neon cache metadata rollback
 
-## Storage and cache rollback
+The seven source objects previously had no Cache-Control value. To undo the metadata-only update, self-copy each object with `MetadataDirective: REPLACE`, retain the current `ContentType`, other content metadata and tags, but omit `CacheControl`. Confirm HEAD no longer reports Cache-Control and range delivery remains intact. No source content or record rollback is needed.
 
-The seven approved source objects previously had no Cache-Control value. To undo that metadata-only update, self-copy each object with `MetadataDirective: REPLACE`, retain the current `ContentType`, other content metadata, and tags, but omit `CacheControl`. Confirm HEAD no longer reports the header and that byte-range delivery remains intact. The original cache state was unset; no source content or record rollback is needed.
+## Future media migration
 
-For any separately approved future content migration, leave original objects and records intact until the new delivery is verified and the rollback window has passed. To roll back, repoint affected records to preserved originals through the existing authorized workflow; do not overwrite immutable objects or delete originals. Reverting future-upload cache metadata affects only subsequent uploads and does not invalidate metadata already stored on existing objects.
-
-Do not perform destructive cleanup, Neon content writes, production media migration, push, or deployment as part of this rollback plan without separate approval.
+For any separately approved future content migration, leave original objects and records intact until new delivery is verified and the rollback window has passed. Roll back by repointing affected records to preserved originals through the existing authorized workflow; do not overwrite immutable objects or delete originals. This current deployment does not require such a migration.

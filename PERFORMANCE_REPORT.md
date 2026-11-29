@@ -1,47 +1,44 @@
 # EagleBytes performance optimization report
 
-## Status and scope
+## Release status
 
-Application changes and generated derivatives remain local; no Render deployment or Git push has happened yet. With the user's approval, Cache-Control metadata was updated on the seven public Neon source videos. No database rows/schema or video content bytes were changed. The project remains a Node.js HTTP server with static HTML/CSS/JavaScript, Neon PostgreSQL/Object Storage, Render hosting, and Cloudflare in front.
+Commit `d776ade` was pushed to `deploy/render-neon-r2`. The production site serves the new hashed hero and optimized media assets. The seven public Neon source videos also received a user-approved metadata-only Cache-Control update; no database rows/schema or source video bytes were changed.
 
-The supplied production Lighthouse results (mobile 88, 153,888 KiB transferred, and the reported cache/render-blocking findings) are a user-provided baseline. They were not reproduced against production. The project has no configured production build or Lighthouse runner, so no new Lighthouse score is claimed.
+The supplied production Lighthouse results (mobile 88, 153,888 KiB transferred, and the reported cache/render-blocking findings) remain the user-provided baseline. No new Lighthouse score is claimed.
 
 ## Root cause
 
-The production payload is consistent with the homepage requesting all seven large Neon portfolio videos as cover media, even when those videos are below the fold. The exact seven objects and project references were resolved from the local media records. Together the source files are 126,302,694 bytes (120.452 MiB), close to the reported 123,344.7 KiB Neon transfer. Before the approved metadata update, all seven object HEAD responses had no Cache-Control value. The mismatch between the stated total media bytes and the PageSpeed total is expected from different measurement units and request accounting; it is not evidence that the files were already optimized.
+The production payload is consistent with the homepage requesting all seven large Neon portfolio videos as cover media, even when those videos are below the fold. The exact seven objects and project references were resolved from the local media records. Together the source files are 126,302,694 bytes (120.452 MiB), close to the reported 123,344.7 KiB Neon transfer. Before the approved metadata update, all seven object HEAD responses had no Cache-Control value.
 
-Local changes defer portfolio video source assignment until viewport proximity or explicit interaction, use a small poster first, initialize at most one video for playback, pause videos after leaving view, and select one responsive derivative. The server maps known production object filenames to derivatives without changing Neon rows. These application changes cannot reduce website video transfers until deployed. The seven original storage objects now have a one-year immutable cache policy, but this alone does not reduce bytes transferred on a cache miss.
+The application now defers portfolio video source assignment until viewport proximity or explicit interaction, uses small posters first, initializes at most one video for playback, pauses videos after leaving view, and selects one responsive derivative. The server maps known production object filenames to derivatives without changing Neon rows. The metadata change improves cache behavior on a cache miss; the deployed application change is what avoids fetching all source videos at initial page load.
 
-The two reported `/media/hero.mp4` transfers are not explained conclusively by source inspection. They may reflect duplicate initialization, separate Lighthouse navigations, or range/partial requests; no production request trace was available. The homepage now chooses one content-hashed desktop or mobile hero asset and uses a poster. Confirm the request initiator and `206 Partial Content` entries in a production browser trace after deployment.
+The two reported `/media/hero.mp4` transfers were not conclusively explained by the original production report. The deployed page now loads a single content-hashed responsive hero asset. A production browser trace recorded one hero MP4 request in each viewport, both as `206 Partial Content`; the new request is not `/media/hero.mp4`.
 
-## Local measured evidence
+## Production browser evidence after deployment
 
-Measurements are from the local preview with synthetic project rows, not production data. Transfer numbers are Resource Timing encoded-body sizes for the tested browser session and are not comparable to the supplied production Lighthouse run.
+Measured in Chromium against `https://www.eaglebytes.in/` after the new homepage and assets were live. These are first-party Resource Timing totals, not Lighthouse results; third-party transfer sizes may be unavailable to Resource Timing.
 
-| Scenario | Measured transfer | Observation |
-|---|---:|---|
-| Desktop cold homepage, before scrolling | 1,625,176 B (1.550 MiB) | No portfolio MP4 requested. |
-| Desktop after full-page scroll | 1,625,176 B (1.550 MiB) | No portfolio MP4 source was initialized by scrolling alone. |
-| Desktop portfolio hover | One desktop variant, 2,141,432 B reported by Resource Timing | The corresponding video loaded on demand; pointer exit paused playback. |
-| Mobile cold homepage, 390 px viewport | 720,321 B (0.687 MiB) | No portfolio MP4 requested. |
-| Mobile after entering the work section | 2,270,597 B (2.165 MiB) | One responsive mobile variant was loaded. |
-| Reduced-motion session | No hero or portfolio video source initialized | Poster/content behavior remains available. |
+| Scenario | First-party transfer | Video request | Result |
+|---|---:|---|---|
+| Desktop cold homepage, 1366 px viewport | 1,353,151 B | One desktop hero, 1,238,787 B transfer; HTTP 206 | Full-page scroll added no transfer. |
+| Mobile cold homepage, 390 px viewport | 336,390 B | One mobile hero, 333,932 B transfer; HTTP 206 | Full-page scroll added no transfer. |
+| GTM response in the existing browser consent context | 184,078 B response | `gtm.js` returned HTTP 200 | Not included in the first-party Resource Timing totals. |
 
-The homepage numbers include the selected hero asset, local fonts, page resources, and test environment overhead. The desktop and mobile cases are separate cold sessions. The portfolio browser test used seven synthetic project rows and must not be interpreted as production telemetry.
+**Important limitation:** `/api/projects` returned HTTP 500 in both viewports. As a result, project cards/videos were not rendered, so zero portfolio-video requests in this production run does **not** prove successful portfolio lazy loading in production. The homepage displayed its existing “work could not be loaded” error state. Local browser verification with seven synthetic project rows showed desktop full scrolling made no portfolio video requests; mobile loaded one responsive video after entering the work section.
 
-## Delivery and server checks
+## Production route and media checks
 
-- The SEO smoke test exercises robots/sitemap and public/private route behavior, the dynamic-project HTML head, static-media response policies, ETag handling, and byte-range video delivery. A valid local range request returns `206 Partial Content`, `Content-Type: video/mp4`, and `Accept-Ranges: bytes`.
-- Content-hashed local media is configured for `Cache-Control: public, max-age=31536000, immutable`; HTML and mutable/API responses retain revalidation or private/no-store policies as appropriate.
-- The seven public Neon video objects now return `Cache-Control: public, max-age=31536000, immutable` over HTTP. Each HEAD returned 200 with `Content-Type: video/mp4`; each range request returned 206, `Accept-Ranges: bytes`, and the correct `Content-Range`. Object HEAD checks preserved content length and MIME type, and a ranged GET of bytes 0–65,535 matched the pre-update SHA-256. The update was a metadata-only self-copy with original tags and available metadata preserved; no database row or video bytes changed.
-- Future randomized public storage uploads set the same immutable cache metadata. Existing object updates are not applied to private or authenticated media.
-- Static text compression is limited to compressible resources; MP4/WebP assets are not gzip-compressed.
-- Validation also covers consent-gated GTM, quote form submission in an isolated local database, an admin enquiry/media-preview flow, desktop/mobile layouts, and the dynamic project SEO regression.
-- See [VIDEO_OPTIMIZATION_REPORT.md](./VIDEO_OPTIMIZATION_REPORT.md), [ASSET_INVENTORY.csv](./ASSET_INVENTORY.csv), and [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) for per-asset figures and operational details.
+- `/robots.txt`: HTTP 200 and permits Googlebot and Bingbot.
+- `/sitemap.xml`: HTTP 200 with the canonical homepage; dynamic project URLs were absent during this check because the published-project database query failed.
+- `/admin`: HTTP 200, `X-Robots-Tag: noindex,nofollow,noarchive`, `Cache-Control: no-store`.
+- Hashed hero poster: HTTP 200, `image/webp`, `Cache-Control: public, max-age=31536000, immutable`.
+- Hashed optimized MP4: HTTP 206 for `Range: bytes=0-31`, `Content-Type: video/mp4`, `Accept-Ranges: bytes`, correct `Content-Range`, and immutable cache header.
+- Each of the seven Neon source videos: HTTP 200 on HEAD with `Cache-Control: public, max-age=31536000, immutable` and `Content-Type: video/mp4`; each 32-byte range probe returned HTTP 206 with correct range headers.
 
-## Results not available
+## Neon quota issue and limits
 
-- No production website network-payload, duplicate-hero initiator, or Lighthouse measurement was collected. Public Neon object HEAD and range responses were verified after the metadata update; Render/Cloudflare page delivery still needs post-deploy verification.
-- No production database/CRM, consent analytics in a live GTM container, or live lead delivery was tested. Form validation used synthetic local data.
-- The reported mobile/desktop Lighthouse targets are goals, not verified outcomes. A live Lighthouse score cannot be inferred from local Resource Timing.
-- Any production Render/Cloudflare cache layer may alter headers; verify the deployed response and CDN cache behavior directly.
+Production `/api/projects` returned HTTP 500 and the sitemap omitted dynamic project links. A read-only connection using the configured Neon URL failed with PostgreSQL code `53000` and the message that the account or project exceeded its quota. This strongly indicates Neon quota exhaustion, but the Render service logs were unavailable to confirm that the local configured URL and service failure are identical. `/api/plans` and `/api/me` returned HTTP 200.
+
+No paid plan upgrade was made. The database and application records were not modified. Restore the API by resolving the Neon quota within the existing free-service constraints (or after the free quota resets), then retest `/api/projects`, dynamic project pages, and sitemap inclusion. Until then, portfolio presentation and dynamic project SEO remain degraded in production.
+
+No production Lighthouse run, FCP/LCP/TBT/CLS measurement, or database/CRM/form submission was performed. No 95+ score is claimed. See [VIDEO_OPTIMIZATION_REPORT.md](./VIDEO_OPTIMIZATION_REPORT.md), [ASSET_INVENTORY.csv](./ASSET_INVENTORY.csv), [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md), and [ROLLBACK_PLAN.md](./ROLLBACK_PLAN.md).

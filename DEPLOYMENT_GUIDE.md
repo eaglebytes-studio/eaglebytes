@@ -1,45 +1,40 @@
 # Render deployment guide
 
-## Deployment status
+## Current release
 
-Application code is prepared locally and **has not been pushed or deployed yet**. The user has approved commit, push and Render deployment. No Neon database row/schema migration is needed. With explicit approval, Cache-Control metadata has already been updated on the seven public source videos; their bytes and database references were not changed.
+Commit `d776ade` (“Optimize video delivery and technical SEO”) has been pushed to `deploy/render-neon-r2` and is live. Production serves the new hashed hero and optimized assets, and the static/SEO and media response checks passed.
 
-## Before deployment
+One production blocker remains: `/api/projects` returns HTTP 500 and the live sitemap has no dynamic project URLs. A read-only connection using the configured Neon URL returned PostgreSQL `53000` with a quota-exceeded message. Render logs were unavailable to confirm the same failure source. No paid upgrade or database row/schema change was made; see [PERFORMANCE_REPORT.md](./PERFORMANCE_REPORT.md).
 
-1. Review the local diff and preserve the existing privacy-policy edit.
-2. Use Node.js 22.13+ and run `npm run test:seo`, `node --check server.js`, `node --check public/lib.js`, `node --check public/home.js`, `node --check public/site.js`, `node --check public/admin.js`, and `git diff --check`.
-3. Ensure the intended Render branch is `deploy/render-neon-r2` and verify automatic deploy settings before any push; no push is part of this task.
-4. Confirm Render environment variables remain configured: `DATABASE_URL`, the six Neon Object Storage settings, `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Do not copy secrets into source files or logs.
-5. Optionally configure a valid `INDEXNOW_KEY` using Render’s environment UI. The key must be 8–128 alphanumeric/hyphen characters; keep it out of public source control.
-6. Confirm Cloudflare’s origin and HTTPS settings still point to the Render service and canonical `www` host.
-7. Review [VIDEO_OPTIMIZATION_REPORT.md](./VIDEO_OPTIMIZATION_REPORT.md) and [ASSET_INVENTORY.csv](./ASSET_INVENTORY.csv). The generated media and manifest are part of the deploy; no database write or migration is needed.
+## Neon media cache status
 
-## Deploy through Render
+With explicit approval, the seven public Neon video objects now have `Cache-Control: public, max-age=31536000, immutable`. HEAD and range requests verified `video/mp4`, unchanged Content-Length, HTTP 206 and correct range headers. Sampled source bytes were unchanged. No database rows or media content were changed, and optimized derivatives are served from the Render application assets.
 
-1. After approval, push the reviewed changes to the intended branch or use Render’s manual deploy for that branch.
-2. Watch the Render deployment log for successful Node startup and any database/storage initialization errors. The existing startup schema initialization runs as before; this task adds no schema migration.
-3. Verify the deployed commit/build and confirm the Render health page responds.
-4. Purge only relevant Cloudflare-cached URLs if stale content remains; do not broadly change caching rules without checking private/API behavior.
+## For subsequent application releases
+
+1. Review the local diff and preserve user privacy-policy changes.
+2. Use Node.js 22.13+ and run `npm run test:seo`, `node --check server.js`, syntax checks for changed scripts, and `git diff --check`.
+3. Verify the intended Render branch is `deploy/render-neon-r2` and confirm Render's auto-deploy setting before pushing.
+4. Ensure Render still has the required `DATABASE_URL`, six Neon Object Storage settings, `JWT_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. Never copy secret values into source files or logs.
+5. Keep `INDEXNOW_KEY` optional; configure it through Render's environment UI only if enabled.
+6. Confirm Cloudflare still points to the Render origin and HTTPS canonical `www` host.
+7. Include the generated files under `public/media/optimized/`, `public/media/`, `public/fonts/`, and `public/demo/`; review [ASSET_INVENTORY.csv](./ASSET_INVENTORY.csv).
 
 ## Post-deploy checks
 
-Use a browser or `curl` to verify:
+- `/robots.txt` and `/sitemap.xml`: HTTP 200, correct content types, current canonical URLs. Confirm the sitemap includes published projects once Neon queries work.
+- Apex/HTTP requests redirect to `https://www.eaglebytes.in` with path/query preserved.
+- Home, services, solutions, portfolio and a published project: canonical, metadata, structured data and indexability.
+- `/admin`, `/account`, `/login`, `/register`: functionality preserved, `X-Robots-Tag: noindex,nofollow,noarchive`, `Cache-Control: no-store`; absent from sitemap.
+- A nonexistent project returns 404/noindex.
+- `/api/projects` returns the public project list, optimized variant metadata and noindex API headers. Do not mark the release healthy until this route and a published project page work.
+- A public media URL: correct HTTPS, MIME type and byte ranges. Hashed hero/posters and optimized videos should have one-year immutable caching; an MP4 range request should return 206.
+- In a clean desktop and mobile browser, capture initial first-party transfer separately from post-scroll transfer. Verify that only one responsive hero loads and project posters do not eagerly fetch every video. Check reduced motion/data-saving and video pause behavior.
+- Verify response headers through Render and Cloudflare. CDN caching can differ from origin metadata.
+- If IndexNow is configured, verify its key file and project mutation notifications without breaking admin actions.
 
-- `https://www.eaglebytes.in/robots.txt` and `/sitemap.xml`: HTTP 200, correct content types, current sitemap URLs.
-- `https://eaglebytes.in/` and `http://www.eaglebytes.in/`: redirect to the HTTPS canonical `www` origin, preserving path/query.
-- Home, services, solutions, portfolio and a published project: canonical points to the HTTPS `www` URL; titles/descriptions are relevant; public pages are indexable.
-- `/admin`, `/account`, `/login`, `/register`: functionality still works as before, response includes `X-Robots-Tag: noindex,nofollow,noarchive` and `Cache-Control: no-store`; none appear in the sitemap.
-- A nonexistent project: HTTP 404 and noindex.
-- `/api/projects`: still returns public published projects, with API noindex headers.
-- A public uploaded image/video: redirects to Neon Object Storage and the final object is fetchable over HTTPS. The seven audited videos currently return HTTP 200 on HEAD with immutable Cache-Control and HTTP 206 for byte ranges; verify the app redirect and Cloudflare path after deployment.
-- A hash-named hero asset: one-year immutable caching; an uncached JS request with `Accept-Encoding: gzip` returns gzip; video range request returns 206.
-- An optimized portfolio poster loads without its MP4; scrolling does not fetch every video. On mobile, verify only the mobile derivative is requested, then check playback, pause-on-exit, reduced motion and data-saving preferences.
-- From a cold browser session, capture the initial network transfer with no scrolling, then separately capture after scrolling and interacting with portfolio videos. Check initiators and `206` range entries when investigating duplicate `/media/hero.mp4` transfers. Do not compare the synthetic local browser figures directly to production Lighthouse.
-- Verify actual Render and Cloudflare response headers for Cache-Control, Content-Type, ETag/Last-Modified, Content-Encoding and video range support. CDN behavior can differ from local tests.
-- If IndexNow is configured, `/<INDEXNOW_KEY>.txt` returns the key and project mutation notifications are logged/accepted without breaking admin actions.
+Do not submit synthetic forms to production. Test quote/contact forms, CRM and admin functions in an isolated environment using safe test data. After Neon quota is resolved, resubmit the sitemap in Search Console and Bing Webmaster Tools and inspect dynamic project URLs.
 
-Finally submit the sitemap in Google Search Console and Bing Webmaster Tools, then use their URL inspection/crawl tools. Monitor Render, Cloudflare and Neon quotas; do not upgrade a paid plan unless separately approved.
+## Neon media migration notes
 
-## Optional future Neon media migration
-
-The application deployment does not rewrite existing Neon records or video content. The seven audited public videos already have immutable Cache-Control metadata from the separately approved metadata-only update. Treat any future content migration as a separately approved task. Preserve source objects; upload new versioned objects with validated public access, MIME type, immutable cache metadata, HTTPS, and byte-range behavior; verify each new URL and rollback copy; update records through the existing admin workflow or an explicitly reviewed migration; then monitor production before any separately approved cleanup. Do not expose storage credentials or use an unrestricted media proxy.
+No schema migration or content migration is needed for this release. The seven audited videos received a metadata-only cache update; original bytes and project references remain intact. Any future content migration must be a separate reviewed operation: upload new versioned objects with validated public access, MIME type, cache policy and range support; keep originals; update records through the existing admin workflow or an explicitly reviewed migration; and test rollback before cleanup. Do not use an unrestricted media proxy or expose storage credentials.
