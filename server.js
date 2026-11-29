@@ -6,6 +6,7 @@ const {S3Client,PutObjectCommand,DeleteObjectCommand}=require('@aws-sdk/client-s
 const E=process.env,PORT=+E.PORT||3000,SECRET=E.JWT_SECRET||'',MAXMB=+E.MAX_UPLOAD_MB||300;
 if(SECRET.length<24){console.error('Set JWT_SECRET (24+ characters) in .env');process.exit(1)}
 const ROOT=__dirname,UP=path.join(ROOT,'uploads'),PUB=path.join(ROOT,'public');
+const GTM_ID=/^GTM-[A-Z0-9]+$/.test(E.GTM_ID||'')?(E.GTM_ID||''):'GTM-T7KT6JZ8';
 fs.mkdirSync(UP,{recursive:true});
 const pool=E.DATABASE_URL?new Pool({connectionString:E.DATABASE_URL,max:5}):null;
 const db=pool?null:new DatabaseSync(path.join(ROOT,'data.db'));
@@ -44,7 +45,7 @@ const PLANS={monthly:{label:'Monthly',days:30,amount:Math.round((+E.PRICE_MONTHL
 const MIME={'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif','video/mp4':'.mp4','video/webm':'.webm','video/quicktime':'.mov'};
 const MT={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.svg':'image/svg+xml','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime'};
 const MEDIA_ORIGIN=MEDIA_PUBLIC_URL?new URL(MEDIA_PUBLIC_URL).origin:'';
-const CSP=`default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${MEDIA_ORIGIN}; media-src 'self' blob: ${MEDIA_ORIGIN}; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'`;
+const CSP=`default-src 'self'; script-src 'self' https://checkout.razorpay.com https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: ${MEDIA_ORIGIN} https://www.google-analytics.com https://*.google-analytics.com; media-src 'self' blob: ${MEDIA_ORIGIN}; connect-src 'self' https://*.razorpay.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com; frame-src https://api.razorpay.com https://www.googletagmanager.com; object-src 'none'; base-uri 'self'; form-action 'self'`;
 const DEMO_CSP="sandbox allow-scripts; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
 /* helpers */
 const bad=(m,s=400)=>{const e=new Error(m);e.status=s;return e};
@@ -142,7 +143,18 @@ R('POST','/api/admin/users/:id/revoke',async c=>{adm(c);await run("update subs s
 function file(req,res,fp,cache){fs.stat(fp,(e,st)=>{if(e||!st.isFile()){res.writeHead(404);return res.end('Not found')}
   if(path.extname(fp)==='.html'){return fs.readFile(fp,(readErr,content)=>{if(readErr){res.writeHead(500);return res.end('Server error')}
     const guard=Buffer.from('<script src="/interaction-guard.js" defer></script>');
-    const html=content.toString('utf8'),body=html.search(/<\/body\s*>/i),end=html.search(/<\/html\s*>/i);
+    let html=content.toString('utf8');
+    if(!fp.includes(path.sep+'demo'+path.sep)){
+      const head=html.search(/<\/head\s*>/i);
+      const gtmHead=`<script src="/__site-config.js"></script>
+<script>window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){window.dataLayer.push(arguments)};window.gtag("consent","default",{analytics_storage:"denied",ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied"});window.gtag("js",new Date());window.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});</script>
+<script async src="https://www.googletagmanager.com/gtm.js?id=${GTM_ID}"></script>`;
+      html=(head>=0?html.slice(0,head)+gtmHead+html.slice(head):gtmHead+html);
+      const bodyOpen=html.search(/<body(?:\s[^>]*)?>/i);
+      if(bodyOpen>=0){const bodyTagEnd=html.indexOf('>',bodyOpen)+1;
+        html=html.slice(0,bodyTagEnd)+`<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=${GTM_ID}" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`+html.slice(bodyTagEnd)}
+    }
+    const body=html.search(/<\/body\s*>/i),end=html.search(/<\/html\s*>/i);
     const at=body>=0?body:end>=0?end:html.length,output=Buffer.concat([Buffer.from(html.slice(0,at)),guard,Buffer.from(html.slice(at))]);
     const headers={'Content-Type':MT['.html'],'Cache-Control':cache,'X-Content-Type-Options':'nosniff','Content-Length':output.length};
     res.writeHead(200,headers);if(req.method==='HEAD')return res.end();res.end(output)})}
@@ -160,6 +172,7 @@ if(E.SEED_DEMO!=='false'&&!await q('select 1 from projects limit 1')){
 http.createServer(async(req,res)=>{try{
   res.setHeader('Content-Security-Policy',CSP);res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');
   const p=new URL(req.url,'http://x'),pn=decodeURIComponent(p.pathname);
+  if(pn==='/__site-config.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(`window.GTM_ID=${JSON.stringify(GTM_ID)};`)}
   if(!pn.startsWith('/api/')){
     if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);return res.end()}
     if(/\.html$/i.test(pn)){const clean=pn.replace(/index\.html$/i,'').replace(/\.html$/i,'')||'/';res.writeHead(308,{Location:clean+p.search});return res.end()}

@@ -10,6 +10,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: GTM_ID
+        value: GTM-T7KT6JZ8
       - key: SEED_DEMO
         value: "false"
       - key: JWT_SECRET

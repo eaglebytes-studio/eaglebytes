@@ -12,6 +12,10 @@ const art=p=>{let n=0;for(const c of p.slug)n=(n*31+c.charCodeAt(0))>>>0;const[a
 const cover=p=>p.cover?mediaEl(p.cover,{alt:p.title,autoplay:true,loop:true}):art(p);
 const app=document.getElementById('app'),navEl=document.getElementById('nav'),dropEl=document.getElementById('drop'),footEl=document.getElementById('foot');
 let showCookieSettings=()=>{};
+const GTM_ID=window.GTM_ID||'GTM-T7KT6JZ8';
+function setAnalyticsConsent(allowed){
+ window.gtag('consent','update',{analytics_storage:allowed?'granted':'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+}
 const closeDrop=()=>{dropEl.classList.remove('open');const b=document.getElementById('mb');b&&b.setAttribute('aria-expanded','false')};
 function drawNav(){const u=ME.user,L=[['/portfolio','Portfolio'],['/services','Services'],['/solutions','Solutions'],['/about','About'],['/pricing','Pricing']];
  navEl.replaceChildren(h('a',{class:'logo',href:'/'},'Eagle',h('b',0,'bytes')),
@@ -47,10 +51,14 @@ function drawCookieConsent(){
  const key='eaglebytes-cookie-consent-v1';let choice=null,storageMessage='';
  try{const saved=localStorage.getItem(key);if(saved){const value=JSON.parse(saved);if(value&&value.version===1&&typeof value.analytics==='boolean')choice=value.analytics;else storageMessage='Your saved cookie choice could not be read. Please choose again.'}}
  catch{storageMessage='Your browser could not read saved cookie choices. Please choose again.'}
+ window.dataLayer=window.dataLayer||[];
+ window.gtag=window.gtag||function(){window.dataLayer.push(arguments)};
+ window.gtag('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+ if(choice===true)setAnalyticsConsent(true);
  const bannerStatus=h('p',{class:'cookie-status','aria-live':'polite'},storageMessage),dialogStatus=h('p',{class:'cookie-status','aria-live':'polite'},storageMessage),analytics=h('input',{type:'checkbox',id:'cookie-analytics'});
  const banner=h('aside',{class:'cookie-banner','aria-label':'Cookie choices',hidden:choice!==null},
   h('h2',0,'Your privacy choices'),
-  h('p',0,'With your permission, Google Analytics and PostHog may help us understand how this website is used, including which parts get clicked. They are not active yet; optional analytics stay off unless you choose. ',h('a',{href:'/privacy-policy'},'Privacy policy')),
+  h('p',0,'If you allow optional analytics, Google Tag Manager may load Google Analytics and other analytics tags to measure page visits and interactions. They remain off until you choose, and you can change your choice in Cookie settings. ',h('a',{href:'/privacy-policy'},'Privacy policy')),
   h('div',{class:'cookie-actions'},
    h('button',{class:'btn',type:'button',onclick:()=>saveChoice(true)},'Accept all'),
    h('button',{class:'btn',type:'button',onclick:()=>saveChoice(false)},'Reject all'),
@@ -59,7 +67,7 @@ function drawCookieConsent(){
  const dialog=h('section',{class:'cookie-dialog',role:'dialog','aria-modal':'true','aria-labelledby':'cookie-dialog-title',tabindex:'-1'},
   h('div',{class:'cookie-dialog-head'},h('h2',{id:'cookie-dialog-title'},'Customize your privacy choices'),h('button',{class:'cookie-close',type:'button','aria-label':'Close cookie settings',onclick:closeCookieSettings},'×')),
   h('div',{class:'cookie-choice'},h('div',0,h('b',0,'Essential'),h('p',0,'Required for basic site functions, including sign-in and security. These are always on.')),h('input',{type:'checkbox',checked:true,disabled:true,'aria-label':'Essential cookies are always on'})),
-  h('label',{class:'cookie-choice',for:'cookie-analytics'},h('div',0,h('b',0,'Optional analytics'),h('p',0,'Google Analytics and PostHog may measure page visits and clicks if enabled. They are not active yet.')),analytics),
+  h('label',{class:'cookie-choice',for:'cookie-analytics'},h('div',0,h('b',0,'Optional analytics'),h('p',0,'Google Tag Manager may load Google Analytics and other configured tags to measure page visits and interactions. They load only after you allow analytics.')),analytics),
   h('a',{href:'/privacy-policy'},'Read our Privacy policy'),
   h('div',{class:'cookie-dialog-actions'},
    h('button',{class:'btn',type:'button',onclick:()=>saveChoice(true)},'Accept all'),
@@ -69,7 +77,7 @@ function drawCookieConsent(){
  const scrim=h('div',{class:'cookie-scrim',hidden:true,onclick:e=>{if(e.target===scrim)closeCookieSettings()}},dialog);
  let returnFocus=null;
  function setStatus(message){bannerStatus.textContent=message;dialogStatus.textContent=message}
- function saveChoice(allowAnalytics){try{localStorage.setItem(key,JSON.stringify({version:1,essential:true,analytics:allowAnalytics,savedAt:new Date().toISOString()}));choice=allowAnalytics;setStatus('');banner.hidden=true;scrim.hidden=true;if(returnFocus)returnFocus.focus()}catch{setStatus('Your choice could not be saved. Please allow site storage and try again.')}}
+ function saveChoice(allowAnalytics){try{localStorage.setItem(key,JSON.stringify({version:1,essential:true,analytics:allowAnalytics,savedAt:new Date().toISOString()}))}catch{setStatus('Your choice could not be saved. Please allow site storage and try again.');return}choice=allowAnalytics;setAnalyticsConsent(allowAnalytics);setStatus('');banner.hidden=true;scrim.hidden=true;if(returnFocus)returnFocus.focus()}
  function openCookieSettings(e){returnFocus=e?.currentTarget||document.activeElement;analytics.checked=choice===true;setStatus('');scrim.hidden=false;dialog.focus()}
  function closeCookieSettings(){scrim.hidden=true;if(returnFocus)returnFocus.focus()}
  showCookieSettings=openCookieSettings;
