@@ -7,6 +7,7 @@ const E=process.env,PORT=+E.PORT||3000,SECRET=E.JWT_SECRET||'',MAXMB=+E.MAX_UPLO
 if(SECRET.length<24){console.error('Set JWT_SECRET (24+ characters) in .env');process.exit(1)}
 const ROOT=__dirname,UP=path.join(ROOT,'uploads'),PUB=path.join(ROOT,'public');
 const GTM_ID=/^GTM-[A-Z0-9]+$/.test(E.GTM_ID||'')?(E.GTM_ID||''):'GTM-T7KT6JZ8';
+const SITE_URL='https://www.eaglebytes.in';
 fs.mkdirSync(UP,{recursive:true});
 const pool=E.DATABASE_URL?new Pool({connectionString:E.DATABASE_URL,max:5}):null;
 const db=pool?null:new DatabaseSync(path.join(ROOT,'data.db'));
@@ -140,10 +141,39 @@ R('POST','/api/admin/users/:id/grant',async c=>{adm(c);const d=await body(c.req)
   await run("insert into subs(user_id,plan,status,ends_at,amount,created_at) values(?,'manual','active',?,0,?)",c.p.id,await extend(+c.p.id,days),now());send(c.res,200,{ok:true})});
 R('POST','/api/admin/users/:id/revoke',async c=>{adm(c);await run("update subs set status='revoked' where user_id=? and status='active'",c.p.id);send(c.res,200,{ok:true})});
 /* static */
+const PUBLIC_STATIC_PAGES=[
+  {path:'/',changefreq:'weekly',priority:'1.0'},
+  {path:'/about',changefreq:'monthly',priority:'0.8'},
+  {path:'/services',changefreq:'monthly',priority:'0.9'},
+  {path:'/solutions',changefreq:'monthly',priority:'0.9'},
+  {path:'/portfolio',changefreq:'weekly',priority:'0.9'},
+  {path:'/pricing',changefreq:'monthly',priority:'0.7'},
+  {path:'/privacy-policy',changefreq:'yearly',priority:'0.3'},
+  {path:'/terms-of-service',changefreq:'yearly',priority:'0.3'}
+];
+const PRIVATE_PAGE_PATHS=new Set(['/admin','/account','/login','/register']);
+const PUBLIC_PAGE_PATHS=new Set(PUBLIC_STATIC_PAGES.map(p=>p.path));
+const xmlEscape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+function seoInject(html,pathname){
+  const canonicalPath=pathname==='/'?'/':pathname.replace(/\/+$/,'');
+  const privatePage=PRIVATE_PAGE_PATHS.has(canonicalPath)||canonicalPath.startsWith('/api/');
+  const headEnd=html.search(/<\/head\s*>/i);
+  const canonicalUrl=SITE_URL+(canonicalPath==='/'?'':canonicalPath)+(canonicalPath.startsWith('/demo/')?'/':'');
+  const canonical=`<link rel="canonical" href="${canonicalUrl}">`;
+  const robots=privatePage?'<meta name="robots" content="noindex,nofollow,noarchive">':'<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">';
+  const titleMatch=html.match(/<title[^>]*>(.*?)<\/title>/i);
+  const descriptionMatch=html.match(/<meta\s+name=["']description["']\s+content=["']([^"']*)["']/i);
+  const title=titleMatch?titleMatch[1].replace(/<[^>]+>/g,''):'';const description=descriptionMatch?descriptionMatch[1]: '';
+  const og=`<meta property="og:locale" content="en_IN"><meta property="og:site_name" content="Eaglebytes"><meta property="og:type" content="${canonicalPath==='/'?'website':'article'}"><meta property="og:url" content="${canonicalUrl}">${title?`<meta property="og:title" content="${xmlEscape(title)}">`:''}${description?`<meta property="og:description" content="${xmlEscape(description)}">`:''}<meta name="twitter:card" content="summary_large_image">`;
+  const structuredData=privatePage?'':`<script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"Organization","name":"Eaglebytes","url":"${SITE_URL}/","logo":"${SITE_URL}/favicon.svg","contactPoint":{"@type":"ContactPoint","telephone":"+91-89101-56533","contactType":"customer service","areaServed":"IN"},"address":{"@type":"PostalAddress","addressLocality":"Kolkata","addressRegion":"West Bengal","addressCountry":"IN"}})}</script><script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@type":"WebSite","name":"Eaglebytes","url":"${SITE_URL}/","publisher":{"@type":"Organization","name":"Eaglebytes"}})}</script>`;
+  const tags=`${canonical}\n${robots}\n${og}\n${structuredData}`;
+  return headEnd>=0?html.slice(0,headEnd)+tags+html.slice(headEnd):tags+html;
+}
 function file(req,res,fp,cache){fs.stat(fp,(e,st)=>{if(e||!st.isFile()){res.writeHead(404);return res.end('Not found')}
   if(path.extname(fp)==='.html'){return fs.readFile(fp,(readErr,content)=>{if(readErr){res.writeHead(500);return res.end('Server error')}
     const guard=Buffer.from('<script src="/interaction-guard.js" defer></script>');
     let html=content.toString('utf8');
+    html=seoInject(html,new URL(req.url,'http://x').pathname);
     if(!fp.includes(path.sep+'demo'+path.sep)){
       const head=html.search(/<\/head\s*>/i);
       const gtmHead=`<script src="/__site-config.js"></script>
@@ -172,6 +202,23 @@ if(E.SEED_DEMO!=='false'&&!await q('select 1 from projects limit 1')){
 http.createServer(async(req,res)=>{try{
   res.setHeader('Content-Security-Policy',CSP);res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');
   const p=new URL(req.url,'http://x'),pn=decodeURIComponent(p.pathname);
+  const requestHost=(req.headers['x-forwarded-host']||req.headers.host||'').split(',')[0].trim().toLowerCase();
+  const hostname=requestHost.replace(/:\d+$/,'');
+  const forwardedProto=(req.headers['x-forwarded-proto']||'').split(',')[0].trim().toLowerCase();
+  if(hostname==='eaglebytes.in'||hostname==='www.eaglebytes.in'&&forwardedProto==='http'){
+    res.writeHead(308,{Location:`https://www.eaglebytes.in${p.pathname}${p.search}`,'Cache-Control':'public, max-age=86400'});return res.end()}
+  if(pn==='/robots.txt'){
+    res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(`User-agent: Googlebot\nAllow: /\n\nUser-agent: Bingbot\nAllow: /\n\nUser-agent: *\nAllow: /\n\nDisallow: /api/\nDisallow: /admin\nDisallow: /account\nDisallow: /login\nDisallow: /register\nDisallow: /uploads/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`)}
+  if(pn==='/sitemap.xml'){
+    const urls=[...PUBLIC_STATIC_PAGES.map(p=>({path:p.path,changefreq:p.changefreq,priority:p.priority}))];
+    for(const dir of fs.readdirSync(path.join(PUB,'demo'),{withFileTypes:true}).filter(e=>e.isDirectory())){
+      if(fs.existsSync(path.join(PUB,'demo',dir.name,'index.html')))urls.push({path:`/demo/${dir.name}/`,changefreq:'monthly',priority:'0.6'})}
+    if(!pool){try{for(const row of db.prepare('select slug from projects where published=1').all())urls.push({path:`/project/${row.slug}`,changefreq:'weekly',priority:'0.7'})}catch{}}
+    else {try{const rows=(await pool.query('select slug from projects where published=1')).rows;for(const row of rows)urls.push({path:`/project/${row.slug}`,changefreq:'weekly',priority:'0.7'})}catch{}}
+    const body=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u=>`  <url><loc>${xmlEscape(SITE_URL+(u.path==='/'?'':u.path))}</loc>${u.changefreq?`<changefreq>${u.changefreq}</changefreq>`:''}${u.priority?`<priority>${u.priority}</priority>`:''}</url>`).join('\n')}\n</urlset>\n`;
+    res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(body)}
+  if(E.INDEXNOW_KEY&&/^\/[A-Za-z0-9_-]+\.txt$/.test(pn)){
+    if(pn===`/${E.INDEXNOW_KEY}.txt`){res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=86400'});return res.end(E.INDEXNOW_KEY)}}
   if(pn==='/__site-config.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(`window.GTM_ID=${JSON.stringify(GTM_ID)};`)}
   if(!pn.startsWith('/api/')){
     if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);return res.end()}
@@ -184,6 +231,7 @@ http.createServer(async(req,res)=>{try{
     const isDemoAsset=pn.startsWith('/demo/');
     if(isDemoAsset){res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*')}
     const PAGES={'/':'index.html','/about':'about.html','/services':'services.html','/solutions':'solutions.html','/privacy-policy':'privacy-policy.html','/terms-of-service':'terms-of-service.html','/portfolio':'portfolio.html','/pricing':'pricing.html','/login':'login.html','/register':'register.html','/account':'account.html','/admin':'admin.html'};
+    if(PRIVATE_PAGE_PATHS.has(pn)){res.setHeader('X-Robots-Tag','noindex,nofollow,noarchive');res.setHeader('Cache-Control','no-store')}
     let rel=PAGES[pn]||(/^\/project\/[\w-]+$/.test(pn)?'project.html':pn.slice(1));if(isDemoAsset&&pn.endsWith('/'))rel+='index.html';const fp=path.join(PUB,rel);
     if(!fp.startsWith(PUB+path.sep)){res.writeHead(404);return res.end()}return file(req,res,fp,'no-cache')}
   if(req.method!=='GET'&&req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)throw bad('Bad origin',403);
