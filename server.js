@@ -217,7 +217,7 @@ http.createServer(async(req,res)=>{try{
       if(fs.existsSync(path.join(PUB,'demo',dir.name,'index.html')))urls.push({path:`/demo/${dir.name}/`,changefreq:'monthly',priority:'0.6'})}
     if(!pool){try{for(const row of db.prepare('select slug from projects where published=1').all())urls.push({path:`/project/${row.slug}`,changefreq:'weekly',priority:'0.7'})}catch{}}
     else {try{const rows=(await pool.query('select slug from projects where published=1')).rows;for(const row of rows)urls.push({path:`/project/${row.slug}`,changefreq:'weekly',priority:'0.7'})}catch{}}
-    const body=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u=>`  <url><loc>${xmlEscape(SITE_URL+(u.path==='/'?'':u.path))}</loc>${u.changefreq?`<changefreq>${u.changefreq}</changefreq>`:''}${u.priority?`<priority>${u.priority}</priority>`:''}</url>`).join('\n')}\n</urlset>\n`;
+    const body=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u=>`  <url><loc>${xmlEscape(u.path==='/'?SITE_URL+'/':SITE_URL+u.path)}</loc>${u.changefreq?`<changefreq>${u.changefreq}</changefreq>`:''}${u.priority?`<priority>${u.priority}</priority>`:''}</url>`).join('\n')}\n</urlset>\n`;
     res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(body)}
   if(E.INDEXNOW_KEY&&/^\/[A-Za-z0-9_-]+\.txt$/.test(pn)){
     if(pn===`/${E.INDEXNOW_KEY}.txt`){res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=86400'});return res.end(E.INDEXNOW_KEY)}}
