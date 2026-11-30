@@ -6,7 +6,8 @@
     "category": "Culture & Heritage",
     "summary": "An immersive temple and heritage experience inspired by three divine forms.",
     "featured": 1,
-    "sort": 1
+    "sort": 1,
+    "cover_url": "/demo/media-posters/demo-94375b94e739.webp"
   },
   {
     "id": 2,
@@ -15,7 +16,8 @@
     "category": "Food & Hospitality",
     "summary": "A Lisbon restaurant website built around an open kitchen, seasonal dishes and shared tables.",
     "featured": 1,
-    "sort": 2
+    "sort": 2,
+    "cover_url": null
   },
   {
     "id": 3,
@@ -24,7 +26,8 @@
     "category": "Food & Hospitality",
     "summary": "Fresh, small-batch ravioli with generous fillings and slow-made sauces.",
     "featured": 1,
-    "sort": 3
+    "sort": 3,
+    "cover_url": "/demo/media-posters/demo-4245e1af68ce.webp"
   },
   {
     "id": 4,
@@ -33,7 +36,8 @@
     "category": "Consumer Products",
     "summary": "A playful toothpaste brand experience focused on fresh breath and a brighter daily routine.",
     "featured": 1,
-    "sort": 4
+    "sort": 4,
+    "cover_url": "/demo/media-posters/demo-7685093ed3bf.webp"
   },
   {
     "id": 5,
@@ -42,7 +46,8 @@
     "category": "Food & Beverage",
     "summary": "A cinematic coffee experience for small-batch roasts and coffee made in Kolkata.",
     "featured": 1,
-    "sort": 5
+    "sort": 5,
+    "cover_url": "/demo/media-posters/demo-3658c00ee59b.webp"
   },
   {
     "id": 6,
@@ -51,7 +56,8 @@
     "category": "Food & Beverage",
     "summary": "A calm product experience for natural 100% Arabica coffee.",
     "featured": 1,
-    "sort": 6
+    "sort": 6,
+    "cover_url": "/demo/media-posters/demo-6891fcd9c656.webp"
   },
   {
     "id": 7,
@@ -60,7 +66,8 @@
     "category": "Food & Beverage",
     "summary": "A premium kataifi dough and instant kunafa experience from Kolkata.",
     "featured": 1,
-    "sort": 7
+    "sort": 7,
+    "cover_url": "/demo/media-posters/demo-4fb3b2ce0cb2.webp"
   },
   {
     "id": 8,
@@ -69,7 +76,8 @@
     "category": "Creative Studio",
     "summary": "Bold digital studio website for a multidisciplinary creative and design team.",
     "featured": 1,
-    "sort": 1
+    "sort": 1,
+    "cover_url": "/demo/media-posters/demo-70a8898d7d76.webp"
   },
   {
     "id": 9,
@@ -78,6 +86,7 @@
     "category": "Creative Studio",
     "summary": "Expressive hummingbird-inspired brand and digital studio website.",
     "featured": 1,
-    "sort": 2
+    "sort": 2,
+    "cover_url": "/demo/media-posters/demo-867a45c0aade.webp"
   }
 ]

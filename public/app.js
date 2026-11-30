@@ -12,7 +12,7 @@ async function home(){document.title='Eaglebytes Projects';const grid=h('div',{c
   catch(e){if(e.data&&e.data.fallback)d=e.data;else{status.textContent='Projects could not be loaded: '+e.message;grid.replaceChildren();return}}
   status.textContent=d.fallback?'Showing saved published projects while the live portfolio service is unavailable.':'';
   grid.replaceChildren(...(d.projects.length?d.projects.map(p=>h('a',{class:'card',href:d.fallback&&p.demo_url?p.demo_url:'#/p/'+p.slug},
-   h('div',{class:'box'},p.cover?mediaEl(p.cover,{alt:p.title,autoplay:true,loop:true}):null,d.locked&&lockedBadge()),
+   h('div',{class:'box'},p.cover?mediaEl(p.cover,{alt:p.title,autoplay:true,loop:true}):p.cover_url?h('img',{src:p.cover_url,alt:p.title,loading:'lazy',decoding:'async'}):null,d.locked&&lockedBadge()),
    h('div',{class:'meta'},h('small',0,p.category||'Project'),h('h3',0,p.title),h('p',0,p.summary)))):[h('div',{class:'empty'},'No projects found.')]))
  };
  let t;inp.oninput=()=>{clearTimeout(t);t=setTimeout(draw,200)};

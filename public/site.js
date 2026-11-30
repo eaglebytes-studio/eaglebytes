@@ -9,7 +9,7 @@ const SVC=[["Web","Website Design & Development","Sites that load fast and conve
 ["Growth","SEO & SEM","Be found when it matters.","Organic and paid search working together. SEO builds lasting visibility while SEM brings qualified visitors from day one.",["SEO: technical audit and site-health fixes","SEO: keyword research, on-page work and content","SEO: local SEO and Google Business Profile","SEM: Google Ads setup, keywords and ad copy","SEM: conversion tracking, bid management and testing","Transparent reports on rankings, traffic and leads"]]];
 const PAL=[['#0f1d3a','#2d54d8'],['#f4b860','#c4561a'],['#17806d','#0a3d3b'],['#7b5bd6','#2b1a63'],['#d9544d','#6b1b2e'],['#5ab0e0','#1b4d7a'],['#14211f','#2b7a68'],['#1d2a4d','#9db4ff']];
 const art=p=>{let n=0;for(const c of p.slug)n=(n*31+c.charCodeAt(0))>>>0;const[a,b]=PAL[n%PAL.length];return h('div',{class:'shot',style:`--a:${a};--b:${b}`},h('span',0,p.title),h('em'),h('b',0,p.title))};
-const cover=(p,o={autoplay:true,loop:true})=>p.cover?mediaEl(p.cover,{alt:p.title,...o}):art(p);
+const cover=(p,o={autoplay:true,loop:true})=>p.cover?mediaEl(p.cover,{alt:p.title,...o}):p.cover_url?h('img',{src:p.cover_url,alt:p.title,loading:'lazy',decoding:'async'}):art(p);
 const app=document.getElementById('app'),navEl=document.getElementById('nav'),dropEl=document.getElementById('drop'),footEl=document.getElementById('foot');
 let showCookieSettings=()=>{};
 const GTM_ID=window.GTM_ID||'GTM-T7KT6JZ8';
@@ -105,20 +105,26 @@ function panel(title,text,locked,has,projectTitle){if(!has)return null;
    ?[h('p',0,'Ask us about the source code for '+projectTitle+'.'),h('a',{class:'btn',href:'/?enquiry='+encodeURIComponent('I am interested in source-code packages for '+projectTitle+'. Please tell me about the one-website and three-website options.')+'#start'},'Enquire about this website')]
    :h('p',0,'Project prompts are not included in the source-code packages.')))}
 const PG={
-async portfolio(){document.title='Portfolio – Eaglebytes';const d=await api('/projects'),cats=['All',...new Set(d.projects.map(p=>p.category).filter(Boolean))];let cur='All';
- const f=h('div',{class:'filters',role:'group','aria-label':'Filter by category'}),g=h('div',{class:'grid'});
+async portfolio(){document.title='Portfolio – Eaglebytes';let d;
+ try{d=await api('/projects')}catch(e){
+  if(e.data&&e.data.fallback)d=e.data;
+  else return app.replaceChildren(h('div',{class:'wrap empty'},e.message,' ',h('a',{href:'/'},'Back to home')))
+ }
+ const cats=['All',...new Set(d.projects.map(p=>p.category).filter(Boolean))];let cur='All';
+ const f=h('div',{class:'filters',role:'group','aria-label':'Filter by category'}),g=h('div',{class:'grid'}),notice=h('p',{class:'work-notice','aria-live':'polite'});
  const draw=()=>{f.replaceChildren(...cats.map(c=>h('button',{'aria-pressed':String(c===cur),onclick:()=>{cur=c;draw()}},c,h('sup',0,' '+(c==='All'?d.projects.length:d.projects.filter(p=>p.category===c).length)))));
   const L=d.projects.filter(p=>cur==='All'||p.category===cur);g.replaceChildren(...(L.length?L.map(p=>{
-   const live=p.live_url||p.demo_url,detail='/project/'+p.slug;let address='';
+   const live=p.live_url||p.demo_url,detail=d.fallback&&p.demo_url?p.demo_url:'/project/'+p.slug;let address='';
    if(live)try{const u=new URL(live,location.origin);address=(live.startsWith('/')?'eaglebytes.in':u.hostname.replace(/^www\./,''))+u.pathname.replace(/\/$/,'')}catch{}
    const index=String(d.projects.indexOf(p)+1).padStart(2,'0');
    return h('article',{class:'card portfolio-card'},
-    h('a',{class:'portfolio-cover',href:detail,'aria-label':'View '+p.title+' project details'},h('div',{class:'box'},cover(p,{autoplay:false,loop:true,previewOnHover:true}),address&&h('span',{class:'url-chip'},address))),
+    h('a',{class:'portfolio-cover',href:detail,'aria-label':d.fallback?'Open '+p.title+' demo':'View '+p.title+' project details'},h('div',{class:'box'},cover(p,{autoplay:false,loop:true,previewOnHover:true}),address&&h('span',{class:'url-chip'},address))),
     h('div',{class:'portfolio-meta'},h('div',{class:'portfolio-copy'},h('a',{class:'portfolio-title',href:detail},h('small',0,index),h('h3',0,p.title)),h('p',0,p.summary||p.category||'Website')),
      h('a',{class:'portfolio-arrow',href:live||detail,target:live?'_blank':null,rel:live?'noopener noreferrer':null,'aria-label':live?'Open '+p.title+' live website':'View '+p.title+' project details'},'↗'))
    )}):[h('div',{class:'empty'},'No projects found.')]))};
- const head=h('div',{class:'pagehead portfolio-head'},h('h1',0,'Portfolio.'),...(d.projects.length?[h('p',{class:'muted'},'Open a website. Explore it for yourself.')]:[]));
- if(d.projects.length){draw();app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},head,f,g))}
+ const head=h('div',{class:'pagehead portfolio-head'},h('h1',0,'Portfolio.'),...(d.projects.length?[h('p',{class:'muted'},d.fallback?'Saved published projects. Open a demo to explore it.':'Open a website. Explore it for yourself.')]:[]));
+ if(d.fallback)notice.textContent='Live project data is temporarily unavailable; these saved published projects link to available demos.';
+ if(d.projects.length){draw();app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},head,notice,f,g))}
  else app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},head,h('div',{class:'portfolio-empty'},h('h2',0,'Our portfolio is being prepared.'),h('p',0,'We are preparing our project stories. In the meantime, explore our services or tell us what you need.'),h('div',{class:'portfolio-empty-actions'},h('a',{class:'btn',href:'/services'},'Explore services →'),h('a',{class:'link',href:'/#start'},'Start a project →')))))},
 async project(){const slug=decodeURIComponent(location.pathname.split('/').pop());let p;
  try{p=await api('/projects/'+encodeURIComponent(slug))}catch(e){return app.replaceChildren(h('div',{class:'wrap empty'},e.message,' ',h('a',{href:'/portfolio'},'Back to portfolio')))}

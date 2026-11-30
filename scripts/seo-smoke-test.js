@@ -277,7 +277,14 @@ module.exports={Pool};
     assert.ok(pendingProjects.projects.some(project=>project.slug==='kolibri-studio'));
     assert.ok(pendingProjects.projects.every(project=>project.fallback&&project.demo_url&&project.cover===null));
     assert.ok(pendingProjects.projects.every(project=>project.source_code===undefined&&project.prompt===undefined));
-    for(const project of pendingProjects.projects)assert.equal((await request(port,project.demo_url)).status,200);
+    for(const project of pendingProjects.projects){
+      assert.equal((await request(port,project.demo_url)).status,200);
+      if(project.cover_url){
+        const poster=await request(port,project.cover_url);
+        assert.equal(poster.status,200,`fallback poster should load for ${project.slug}`);
+        assert.match(poster.headers['content-type'],/^image\/webp/);
+      }
+    }
     const filteredPending=await request(port,'/api/projects?q=KOLIBRI');
     assert.deepEqual(JSON.parse(filteredPending.body).projects.map(project=>project.slug),['kolibri-studio']);
     const pendingAdminApi=await request(port,'/api/admin/projects');
