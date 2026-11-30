@@ -27,6 +27,7 @@ if(fs.existsSync(DEMO_POSTER_MANIFEST)){
 }
 const pool=E.DATABASE_URL?new Pool({connectionString:E.DATABASE_URL,max:5}):null;
 const db=pool?null:new DatabaseSync(path.join(ROOT,'data.db'));
+let databaseInitializationComplete=!pool;
 const STORAGE_KEYS=['AWS_ENDPOINT_URL_S3','AWS_REGION','AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','MEDIA_BUCKET','MEDIA_PUBLIC_URL'];
 const hasStorage=STORAGE_KEYS.some(k=>E[k]);
 if(hasStorage&&STORAGE_KEYS.some(k=>!E[k])){console.error('Set all Neon Object Storage variables: '+STORAGE_KEYS.join(', '));process.exit(1)}
@@ -78,6 +79,16 @@ document.addEventListener('DOMContentLoaded',function(){scan(document.documentEl
 /* helpers */
 const bad=(m,s=400)=>{const e=new Error(m);e.status=s;return e};
 const send=(res,c,o)=>{res.writeHead(c,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(o))};
+const SEO_DIAGNOSTIC_PATHS=new Set(['/','/robots.txt','/sitemap.xml']);
+function logSeoRequest(req,res,pathname,hostname){
+  const rawAgent=typeof req.headers['user-agent']==='string'?req.headers['user-agent'].toLowerCase():'';
+  const uaHint=rawAgent.includes('google-inspectiontool')?'google-inspectiontool':/\bgooglebot\b/.test(rawAgent)?'googlebot':/\bbingbot\b/.test(rawAgent)?'bingbot':'other';
+  const host=hostname==='www.eaglebytes.in'?'www':hostname==='eaglebytes.in'?'apex':hostname==='eaglebytes.onrender.com'?'render':'other';
+  const event={event:'seo_request',timestamp:new Date().toISOString(),method:req.method==='GET'||req.method==='HEAD'?req.method:'other',path:pathname,status:res.statusCode,host,uaHint};
+  const ray=req.headers['cf-ray'];
+  if(typeof ray==='string'&&/^[a-f0-9]{16}-[a-z]{3,4}$/i.test(ray))event.cfRay=ray;
+  console.info(JSON.stringify(event))
+}
 async function body(req,max=2e6){let n=0;const ch=[];for await(const c of req){n+=c.length;if(n>max)throw bad('Request too large',413);ch.push(c)}try{return JSON.parse(Buffer.concat(ch).toString()||'{}')}catch{throw bad('Invalid JSON')}}
 const hashPw=pw=>{const s=crypto.randomBytes(16);return s.toString('hex')+':'+crypto.scryptSync(pw,s,64).toString('hex')};
 const checkPw=(pw,st)=>{const[s,h]=st.split(':');const x=crypto.scryptSync(pw,Buffer.from(s,'hex'),64);return crypto.timingSafeEqual(x,Buffer.from(h,'hex'))};
@@ -194,6 +205,7 @@ const PUBLIC_STATIC_PAGES=[
   {path:'/privacy-policy',file:'privacy-policy.html',changefreq:'yearly',priority:'0.3'},
   {path:'/terms-of-service',file:'terms-of-service.html',changefreq:'yearly',priority:'0.3'}
 ];
+let lastKnownPublishedProjectPaths=[];
 const PRIVATE_PAGE_PATHS=new Set(['/admin','/account','/login','/register']);
 const xmlEscape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
 function seoInject(html,pathname,metadata){
@@ -296,23 +308,30 @@ function file(req,res,fp,cache,metadata,status=200){fs.stat(fp,(e,st)=>{if(e||!s
   if(useGzip)h['Content-Encoding']='gzip';else h['Content-Length']=en-s+1;
   res.writeHead(code,h);if(req.method==='HEAD')return res.end();
   const stream=fs.createReadStream(fp,{start:s,end:en});if(useGzip)stream.pipe(zlib.createGzip()).pipe(res);else stream.pipe(res)})}
-async function start(){
+async function initializeDatabase(){
 try{
-await initDb();
-if(E.ADMIN_EMAIL&&E.ADMIN_PASSWORD&&!await q('select 1 from users where email=?',E.ADMIN_EMAIL.toLowerCase())){await run("insert into users(email,name,hash,role,created_at) values(?,?,?,'admin',?)",E.ADMIN_EMAIL.toLowerCase(),'Admin',hashPw(E.ADMIN_PASSWORD),now());console.log('Admin created: '+E.ADMIN_EMAIL)}
-if(E.SEED_DEMO!=='false'&&!await q('select 1 from projects limit 1')){
-  const S=[['Northline Pay','Fintech','Payroll dashboard and onboarding','A calmer way to run payroll for small teams. Dashboard, onboarding flow and payslip generation.','CRM'],['Amber & Oak','Retail','Headless store with fast checkout','A fast storefront with a one-page checkout and live stock levels.','Order'],['Verdant Clinic','Wellness','Booking site for a care clinic','Online booking, reminders and a patient portal for a multi-doctor clinic.','Booking'],['Orbit Fit','Product','Marketing site for a training app','Launch site with animated product tour and waitlist.','Web'],['Redwing Studios','Brand','Identity and launch site','Brand identity, design system and a launch website.','Web'],['Skyward Stays','Travel','Search and booking experience','Search, filters and booking for a boutique stay marketplace.','Booking']];
-  for(const[t,c,sm,d,k]of S)await save(0,{title:t,category:c,summary:sm,description:d+'\n\nThis is a demo project. Replace it from the admin dashboard.',live_url:'https://example.com',source_code:`// ${t}: sample source (${k})\nexport function start(config) {\n  console.log('Starting ${t}', config);\n}\n`,prompt:`You are a senior engineer. Build "${t}": ${d} Use clear folders, validate all input and write tests.`,published:1,featured:1});
-  console.log('Seeded 6 demo projects (set SEED_DEMO=false to disable)')}
+  await initDb();
+  if(E.ADMIN_EMAIL&&E.ADMIN_PASSWORD&&!await q('select 1 from users where email=?',E.ADMIN_EMAIL.toLowerCase())){await run("insert into users(email,name,hash,role,created_at) values(?,?,?,'admin',?)",E.ADMIN_EMAIL.toLowerCase(),'Admin',hashPw(E.ADMIN_PASSWORD),now());console.log('Admin created: '+E.ADMIN_EMAIL)}
+  if(E.SEED_DEMO!=='false'&&!await q('select 1 from projects limit 1')){
+    const S=[['Northline Pay','Fintech','Payroll dashboard and onboarding','A calmer way to run payroll for small teams. Dashboard, onboarding flow and payslip generation.','CRM'],['Amber & Oak','Retail','Headless store with fast checkout','A fast storefront with a one-page checkout and live stock levels.','Order'],['Verdant Clinic','Wellness','Booking site for a care clinic','Online booking, reminders and a patient portal for a multi-doctor clinic.','Booking'],['Orbit Fit','Product','Marketing site for a training app','Launch site with animated product tour and waitlist.','Web'],['Redwing Studios','Brand','Identity and launch site','Brand identity, design system and a launch website.','Web'],['Skyward Stays','Travel','Search and booking experience','Search and booking for a boutique stay marketplace.','Booking']];
+    for(const[t,c,sm,d,k]of S)await save(0,{title:t,category:c,summary:sm,description:d+'\n\nThis is a demo project. Replace it from the admin dashboard.',live_url:'https://example.com',source_code:`// ${t}: sample source (${k})\nexport function start(config) {\n  console.log('Starting ${t}', config);\n}\n`,prompt:`You are a senior engineer. Build "${t}": ${d} Use clear folders, validate all input and write tests.`,published:1,featured:1});
+    console.log('Seeded 6 demo projects (set SEED_DEMO=false to disable)')}
 }catch(error){
-  if(!pool||error.code!=='53000'||!/quota/i.test(error.message||''))throw error;
-  console.error('Neon quota exceeded during database startup; continuing with static routes. Database-backed requests may fail until the quota is restored.',error.message)
+  if(!pool)throw error;
+  const quotaExceeded=error.code==='53000'&&/quota/i.test(error.message||'');
+  console.error(`${quotaExceeded?'Neon database quota exceeded':'Database initialization failed'}; continuing with static routes. Database-backed requests may fail until the database is available.`,error.message)
+}finally{
+  databaseInitializationComplete=true
 }
-http.createServer(async(req,res)=>{try{
+}
+async function start(){
+if(!pool)await initializeDatabase();
+const server=http.createServer(async(req,res)=>{try{
   res.setHeader('Content-Security-Policy',CSP);res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');
   const p=new URL(req.url,'http://x'),pn=decodeURIComponent(p.pathname);
   const requestHost=(req.headers['x-forwarded-host']||req.headers.host||'').split(',')[0].trim().toLowerCase();
   const hostname=requestHost.replace(/:\d+$/,'');
+  if(SEO_DIAGNOSTIC_PATHS.has(pn))res.once('finish',()=>logSeoRequest(req,res,pn,hostname));
   const forwardedProto=(req.headers['x-forwarded-proto']||'').split(',')[0].trim().toLowerCase();
   if(hostname==='eaglebytes.in'||hostname==='www.eaglebytes.in'&&forwardedProto==='http'){
     res.writeHead(308,{Location:`https://www.eaglebytes.in${p.pathname}${p.search}`,'Cache-Control':'public, max-age=86400'});return res.end()}
@@ -323,15 +342,26 @@ http.createServer(async(req,res)=>{try{
     for(const dir of fs.readdirSync(path.join(PUB,'demo'),{withFileTypes:true}).filter(e=>e.isDirectory())){
       const demoIndex=path.join(PUB,'demo',dir.name,'index.html');
       if(fs.existsSync(demoIndex))urls.push({path:`/demo/${dir.name}/`,changefreq:'monthly',priority:'0.6',lastmod:fs.statSync(demoIndex).mtime.toISOString().slice(0,10)})}
-    try{
+    if(pool&&!databaseInitializationComplete){
+      for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'});
+    }else try{
       const rows=pool?(await pool.query('select slug from projects where published=1')).rows:db.prepare('select slug from projects where published=1').all();
-      for(const row of rows)urls.push({path:`/project/${row.slug}`,changefreq:'weekly',priority:'0.7'});
-    }catch(error){console.error('Failed to include published projects in sitemap:',error.message)}
+      lastKnownPublishedProjectPaths=[...new Set(rows.map(row=>row.slug).filter(slug=>typeof slug==='string'&&/^[\w-]+$/.test(slug)).map(slug=>`/project/${slug}`))];
+      for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'});
+    }catch(error){
+      console.error('Failed to include published projects in sitemap:',error.message);
+      for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'})
+    }
     const uniqueUrls=[...new Map(urls.map(url=>[url.path,url])).values()];
     const body=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${uniqueUrls.map(u=>`  <url><loc>${xmlEscape(u.path==='/'?SITE_URL+'/':SITE_URL+u.path)}</loc>${u.lastmod?`<lastmod>${u.lastmod}</lastmod>`:''}${u.changefreq?`<changefreq>${u.changefreq}</changefreq>`:''}${u.priority?`<priority>${u.priority}</priority>`:''}</url>`).join('\n')}\n</urlset>\n`;
     res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(body)}
   if(indexNowKey&&pn===`/${indexNowKey}.txt`){res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'});return res.end(indexNowKey)}
   if(pn==='/__site-config.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(`window.GTM_ID=${JSON.stringify(GTM_ID)};`)}
+  if(pool&&!databaseInitializationComplete&&(pn.startsWith('/api/')||/^\/project\/[\w-]+$/.test(pn))){
+    const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Retry-After':'5'};
+    if(pn.startsWith('/api/'))headers['X-Robots-Tag']='noindex,nofollow,noarchive';
+    res.writeHead(503,headers);return res.end(JSON.stringify({error:'Database initialization in progress'}))
+  }
   if(pn.startsWith('/api/'))res.setHeader('X-Robots-Tag','noindex,nofollow,noarchive');
   if(!pn.startsWith('/api/')){
     if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);return res.end()}
@@ -359,6 +389,10 @@ http.createServer(async(req,res)=>{try{
   const c={req,res,q:p.searchParams,user:await who(req)};
   for(const r of routes){if(r.m!==req.method)continue;const m=r.re.exec(pn);if(m){c.p=m.groups||{};return await r.fn(c)}}
   send(res,404,{error:'Not found'})
-}catch(e){if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'Server error'});else res.end();if(!e.status)console.error(e)}}).listen(PORT,()=>console.log('Eaglebytes app on http://localhost:'+PORT));
+}catch(e){if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'Server error'});else res.end();if(!e.status)console.error(e)}});
+server.listen(PORT,()=>{
+  console.log('Eaglebytes app on http://localhost:'+PORT);
+  if(pool)void initializeDatabase()
+})
 }
 start().catch(e=>{console.error('Failed to initialize app:',e);process.exit(1)});

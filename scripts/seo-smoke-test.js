@@ -14,9 +14,37 @@ const request=(port,url,headers={})=>new Promise((resolve,reject)=>{
   const req=http.request({hostname:'127.0.0.1',port,path:url,headers},res=>{
     const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>{const body=Buffer.concat(chunks);resolve({status:res.statusCode,headers:res.headers,body:body.toString('utf8'),bytes:body.length})});
   });
+  req.setTimeout(5000,()=>req.destroy(new Error(`Request timed out: ${url}`)));
   req.on('error',reject);req.end();
 });
 const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject);portServer.listen(0,'127.0.0.1',()=>{const port=portServer.address().port;portServer.close(error=>error?reject(error):resolve(port))})});
+const collectOutput=child=>{
+  const chunks=[];
+  child.stdout.on('data',chunk=>chunks.push(chunk.toString()));
+  child.stderr.on('data',chunk=>chunks.push(chunk.toString()));
+  return chunks;
+};
+const waitForOutput=async(chunks,predicate)=>{
+  for(let i=0;i<100;i++){
+    const output=chunks.join('');
+    if(predicate(output))return output;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  return chunks.join('');
+};
+const waitForFile=async filename=>{
+  for(let i=0;i<200;i++){
+    if(fs.existsSync(filename))return true;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  return false;
+};
+const waitForExit=child=>child.exitCode!==null||child.signalCode!==null?Promise.resolve():new Promise(resolve=>child.once('exit',resolve));
+const stopChild=async child=>{
+  if(!child)return;
+  if(child.exitCode===null&&child.signalCode===null)child.kill();
+  await waitForExit(child)
+};
 
 (async()=>{
   const port=await getPort();
@@ -31,7 +59,7 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
   fs.cpSync(path.join(root,'public','demo','media-posters'),path.join(temp,'public','demo','media-posters'),{recursive:true});
   fs.copyFileSync(path.join(root,'server.js'),path.join(temp,'server.js'));
   fs.copyFileSync(path.join(root,'public','robots.txt'),path.join(temp,'public','robots.txt'));
-  for(const name of ['index.html','about.html','services.html','solutions.html','portfolio.html','pricing.html','privacy-policy.html','terms-of-service.html','admin.html','account.html','login.html','register.html','project.html','style.css','site.css','lib.js','site.js','home.js','interaction-guard.js']){
+  for(const name of ['index.html','about.html','services.html','solutions.html','portfolio.html','pricing.html','privacy-policy.html','terms-of-service.html','admin.html','account.html','login.html','register.html','project.html','style.css','site.css','lib.js','site.js','home.js','interaction-guard.js','favicon.svg']){
     fs.copyFileSync(path.join(root,'public',name),path.join(temp,'public',name));
   }
   for(const name of fs.readdirSync(path.join(root,'public','fonts')).filter(name=>name.endsWith('.woff2'))){
@@ -45,8 +73,9 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
   if(fs.existsSync(optimizedDir)){
     for(const name of fs.readdirSync(optimizedDir))fs.copyFileSync(path.join(optimizedDir,name),path.join(temp,'public','media','optimized',name));
   }
-  const child=spawn(process.execPath,[path.join(temp,'server.js')],{cwd:temp,stdio:'ignore',env:{...process.env,JWT_SECRET:'seo-smoke-test-secret-string-123456',PORT:String(port),SEED_DEMO:'false',DATABASE_URL:'',AWS_ENDPOINT_URL_S3:'',AWS_REGION:'',AWS_ACCESS_KEY_ID:'',AWS_SECRET_ACCESS_KEY:'',MEDIA_BUCKET:'',MEDIA_PUBLIC_URL:'',INDEXNOW_KEY:'seo-test-key-12345',NODE_PATH:path.join(root,'node_modules')}});
-  let quotaChild;
+  const child=spawn(process.execPath,[path.join(temp,'server.js')],{cwd:temp,stdio:['ignore','pipe','pipe'],env:{...process.env,JWT_SECRET:'seo-smoke-test-secret-string-123456',PORT:String(port),SEED_DEMO:'false',DATABASE_URL:'',AWS_ENDPOINT_URL_S3:'',AWS_REGION:'',AWS_ACCESS_KEY_ID:'',AWS_SECRET_ACCESS_KEY:'',MEDIA_BUCKET:'',MEDIA_PUBLIC_URL:'',INDEXNOW_KEY:'seo-test-key-12345',NODE_PATH:path.join(root,'node_modules')}});
+  const childOutput=collectOutput(child);
+  let quotaChild,connectionChild,fallbackChild;
   try{
     let ready=false;
     for(let i=0;i<80;i++){
@@ -57,7 +86,8 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
     assert.equal(ready,true,'test server did not start');
 
     const robots=await request(port,'/robots.txt');
-    assert.equal(robots.status,200);assert.match(robots.headers['content-type'],/text\/plain/);
+    assert.equal(robots.status,200);assert.equal(robots.headers['content-type'],'text/plain; charset=utf-8');
+    assert.equal(robots.headers['x-robots-tag'],undefined);assert.equal(robots.body.charCodeAt(0)===0xfeff,false);
     assert.match(robots.body,/^User-agent: \*\r?\nAllow: \//);
     assert.equal((robots.body.match(/^User-agent:/gm)||[]).length,1);
     for(const route of ['/api/','/admin','/account','/login','/register'])assert.match(robots.body,new RegExp(`Disallow: ${route.replace('/','\\/')}`));
@@ -90,6 +120,7 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
     assert.match(home.body,/<script defer src="\/lib\.js"><\/script><script defer src="\/site\.js"><\/script><script defer src="\/home\.js"><\/script>/);
     assert.match(home.body,/window\.loadTagManager=function/);
     assert.doesNotMatch(home.body,/<script[^>]+src="https:\/\/www\.googletagmanager\.com\/gtm\.js/);
+    for(const asset of ['/style.css','/site.js','/favicon.svg'])assert.equal((await request(port,asset)).status,200,`${asset} should remain publicly accessible`);
     const services=await request(port,'/services');
     assert.match(services.body,/"@type":"ItemList"/);assert.match(services.body,/"@type":"Service"/);
     assert.match(services.body,/<noscript><section class="wrap">[\s\S]*<h2>SEO &amp; SEM<\/h2>/);
@@ -113,6 +144,8 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
     const admin=await request(port,'/admin');
     assert.equal(admin.status,200);assert.equal(admin.headers['x-robots-tag'],'noindex,nofollow,noarchive');
     assert.equal(admin.headers['cache-control'],'no-store');assert.match(admin.body,/noindex,nofollow/);
+    const unauthenticatedAdminApi=await request(port,'/api/admin/projects');
+    assert.equal(unauthenticatedAdminApi.status,401);assert.equal(unauthenticatedAdminApi.headers['x-robots-tag'],'noindex,nofollow,noarchive');
     for(const route of ['/account','/login','/register']){
       const privatePage=await request(port,route);
       assert.equal(privatePage.headers['x-robots-tag'],'noindex,nofollow,noarchive',`${route} should not be indexed`);
@@ -178,33 +211,126 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
     const redirect=await request(port,'/about?src=test',{'X-Forwarded-Host':'eaglebytes.in','X-Forwarded-Proto':'https'});
     assert.equal(redirect.status,308);assert.equal(redirect.headers.location,'https://www.eaglebytes.in/about?src=test');
 
-    child.kill();
-    await new Promise(resolve=>{if(child.exitCode!==null)resolve();else child.once('exit',resolve)});
+    await request(port,'/robots.txt',{'User-Agent':'Google-InspectionTool Chrome/99.0','CF-Ray':'abcd1234abcd1234-BOM','X-Forwarded-Host':'www.eaglebytes.in','X-Forwarded-Proto':'https'});
+    await request(port,'/sitemap.xml',{'User-Agent':'bingbot/2.0','X-Forwarded-Host':'www.eaglebytes.in','X-Forwarded-Proto':'https'});
+    await request(port,'/?token=query-secret',{'User-Agent':'Mozilla/5.0 Diagnostic Browser','X-Forwarded-Host':'www.eaglebytes.in','X-Forwarded-Proto':'https','X-Forwarded-For':'203.0.113.99','Cookie':'session=cookie-secret'});
+    const diagnosticOutput=await waitForOutput(childOutput,output=>output.includes('abcd1234abcd1234-BOM'));
+    const diagnosticEvents=diagnosticOutput.split(/\r?\n/).filter(line=>line.includes('"event":"seo_request"')).map(line=>JSON.parse(line));
+    const robotsDiagnostic=diagnosticEvents.find(event=>event.cfRay==='abcd1234abcd1234-BOM');
+    const sitemapDiagnostic=diagnosticEvents.find(event=>event.path==='/sitemap.xml'&&event.uaHint==='bingbot');
+    const homeDiagnostic=diagnosticEvents.find(event=>event.path==='/'&&event.uaHint==='other'&&event.timestamp);
+    assert.equal(robotsDiagnostic.status,200);assert.equal(robotsDiagnostic.uaHint,'google-inspectiontool');assert.equal(robotsDiagnostic.host,'www');
+    assert.equal(sitemapDiagnostic.status,200);assert.equal(homeDiagnostic.status,200);
+    assert.doesNotMatch(diagnosticOutput,/Chrome\/99\.0|bingbot\/2\.0|Mozilla\/5\.0|203\.0\.113\.99|query-secret|cookie-secret/);
+
+    await stopChild(child);
     const mockPg=path.join(temp,'node_modules','pg');
     fs.mkdirSync(mockPg,{recursive:true});
-    fs.writeFileSync(path.join(mockPg,'index.js'),"class Pool { async query(){ const error=new Error('The account or project has exceeded the quota'); error.code='53000'; throw error; } } module.exports={Pool};");
-    quotaChild=spawn(process.execPath,[path.join(temp,'server.js')],{cwd:temp,stdio:'ignore',env:{...process.env,JWT_SECRET:'quota-smoke-test-secret-string-123456',PORT:String(port),SEED_DEMO:'false',DATABASE_URL:'postgres://quota-test',AWS_ENDPOINT_URL_S3:'https://storage.example.test',AWS_REGION:'us-east-1',AWS_ACCESS_KEY_ID:'test-access-key',AWS_SECRET_ACCESS_KEY:'test-secret-key',MEDIA_BUCKET:'eaglebytes-test',MEDIA_PUBLIC_URL:'https://media.example.test/eaglebytes-test',NODE_PATH:path.join(root,'node_modules')}});
+    fs.writeFileSync(path.join(mockPg,'index.js'),`
+const fs=require('node:fs');
+class Pool{
+  async query(sql){
+    const mode=process.env.MOCK_PG_MODE;
+    if(mode==='published-cache'){
+      if(sql.toLowerCase().includes('create table')){fs.writeFileSync('db-initialized','ready');return{rows:[],rowCount:0}}
+      if(sql.toLowerCase().includes('select slug from projects where published=1')){
+        if(fs.existsSync('db-offline')){const error=new Error('The account or project has exceeded the quota');error.code='53000';throw error}
+        return{rows:[{slug:'known-validated-test-project'},{slug:'unsafe/slug'}],rowCount:2}
+      }
+    }
+    if(mode==='startup-pending'){
+      while(!fs.existsSync('db-release'))await new Promise(resolve=>setTimeout(resolve,5))
+    }
+    const connectionError=mode==='connection';
+    const error=new Error(connectionError?'connect ECONNREFUSED test database':'The account or project has exceeded the quota');
+    error.code=connectionError?'ECONNREFUSED':'53000';
+    throw error
+  }
+}
+module.exports={Pool};
+`);
+    const spawnPgServer=mode=>spawn(process.execPath,[path.join(temp,'server.js')],{cwd:temp,stdio:['ignore','pipe','pipe'],env:{...process.env,JWT_SECRET:'quota-smoke-test-secret-string-123456',PORT:String(port),SEED_DEMO:'false',DATABASE_URL:'postgres://quota-test',AWS_ENDPOINT_URL_S3:'https://storage.example.test',AWS_REGION:'us-east-1',AWS_ACCESS_KEY_ID:'test-access-key',AWS_SECRET_ACCESS_KEY:'test-secret-key',MEDIA_BUCKET:'eaglebytes-test',MEDIA_PUBLIC_URL:'https://media.example.test/eaglebytes-test',INDEXNOW_KEY:'seo-test-key-12345',NODE_PATH:path.join(root,'node_modules'),MOCK_PG_MODE:mode}});
+    quotaChild=spawnPgServer('startup-pending');
+    const quotaOutput=collectOutput(quotaChild);
     let quotaReady=false;
     for(let i=0;i<80;i++){
       if(quotaChild.exitCode!==null)throw new Error(`Quota test server exited with ${quotaChild.exitCode}`);
       try{const response=await request(port,'/');if(response.status===200){quotaReady=true;break}}catch{}
       await new Promise(resolve=>setTimeout(resolve,125));
     }
-    assert.equal(quotaReady,true,'Neon quota errors should not prevent static pages from starting');
+    assert.equal(quotaReady,true,'static pages should start before Neon initialization finishes');
+    const quotaRobots=await request(port,'/robots.txt');
+    assert.equal(quotaRobots.status,200);assert.equal(quotaRobots.headers['content-type'],'text/plain; charset=utf-8');
+    assert.match(quotaRobots.headers['cache-control'],/max-age=300/);assert.match(quotaRobots.body,/^User-agent: \*/);
     const quotaHome=await request(port,'/');
     assert.ok(quotaHome.headers['content-security-policy'].split(';').some(directive=>directive.trim().startsWith('img-src ')&&directive.includes('https://www.googletagmanager.com')));
+    for(const asset of ['/style.css','/site.js','/favicon.svg'])assert.equal((await request(port,asset)).status,200,`${asset} should load while database initialization is pending`);
+    const quotaKey=await request(port,'/seo-test-key-12345.txt');
+    assert.equal(quotaKey.status,200);assert.equal(quotaKey.body,'seo-test-key-12345');
+    const pendingSitemap=await request(port,'/sitemap.xml');
+    assert.equal(pendingSitemap.status,200);assert.doesNotMatch(pendingSitemap.body,/\/project\//);
+    const pendingApi=await request(port,'/api/projects');
+    assert.equal(pendingApi.status,503);assert.equal(pendingApi.headers['retry-after'],'5');
+    const pendingAdminApi=await request(port,'/api/admin/projects');
+    assert.equal(pendingAdminApi.status,503);assert.equal(pendingAdminApi.headers['x-robots-tag'],'noindex,nofollow,noarchive');
+    fs.writeFileSync(path.join(temp,'db-release'),'release');
+    const quotaStartupOutput=await waitForOutput(quotaOutput,output=>output.includes('Neon database quota exceeded'));
+    assert.match(quotaStartupOutput,/continuing with static routes/);
     const quotaProjects=await request(port,'/api/projects');
     assert.equal(quotaProjects.status,500,'database-backed requests should remain explicit failures while Neon is unavailable');
     assert.equal(JSON.parse(quotaProjects.body).error,'Server error');
+    const quotaAdminApi=await request(port,'/api/admin/projects');
+    assert.equal(quotaAdminApi.status,401,'the admin API must remain authenticated while Neon is unavailable');
     const quotaSitemap=await request(port,'/sitemap.xml');
     assert.equal(quotaSitemap.status,200,'the static sitemap should remain available while Neon is unavailable');
     assert.match(quotaSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/<\/loc>/);
-    console.log('SEO/media smoke checks passed: CSP, quota-tolerant static startup, explicit database errors, robots, sitemap, consent-gated analytics, media delivery, caching, gzip, validators, ranges and redirects.');
+    assert.doesNotMatch(quotaSitemap.body,/\/project\//,'the outage fallback must not invent project URLs');
+    await stopChild(quotaChild);
+    connectionChild=spawnPgServer('connection');
+    const connectionOutput=collectOutput(connectionChild);
+    let connectionReady=false;
+    for(let i=0;i<80;i++){
+      if(connectionChild.exitCode!==null)throw new Error(`Connection-failure test server exited with ${connectionChild.exitCode}`);
+      try{const response=await request(port,'/robots.txt');if(response.status===200){connectionReady=true;break}}catch{}
+      await new Promise(resolve=>setTimeout(resolve,125));
+    }
+    assert.equal(connectionReady,true,'connection failures should not prevent static pages from starting');
+    const connectionStartupOutput=await waitForOutput(connectionOutput,output=>output.includes('Database initialization failed'));
+    assert.match(connectionStartupOutput,/continuing with static routes/);
+    assert.equal((await request(port,'/api/projects')).status,500);
+    await stopChild(connectionChild);
+
+    fallbackChild=spawnPgServer('published-cache');
+    const fallbackOutput=collectOutput(fallbackChild);
+    let fallbackReady=false;
+    for(let i=0;i<80;i++){
+      if(fallbackChild.exitCode!==null)throw new Error(`Sitemap fallback test server exited with ${fallbackChild.exitCode}`);
+      try{const response=await request(port,'/');if(response.status===200){fallbackReady=true;break}}catch{}
+      await new Promise(resolve=>setTimeout(resolve,125));
+    }
+    assert.equal(fallbackReady,true);
+    assert.equal(await waitForFile(path.join(temp,'db-initialized')),true,'test database schema should initialize');
+    let initializationSettled=false;
+    for(let i=0;i<80;i++){
+      const response=await request(port,'/api/projects');
+      if(response.status!==503){initializationSettled=true;break}
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    assert.equal(initializationSettled,true,'database initialization should settle before testing the sitemap cache');
+    const validatedSitemap=await request(port,'/sitemap.xml');
+    assert.match(validatedSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/project\/known-validated-test-project<\/loc>/);
+    assert.doesNotMatch(validatedSitemap.body,/\/project\/unsafe\/slug/);
+    fs.writeFileSync(path.join(temp,'db-offline'),'offline');
+    const fallbackSitemap=await request(port,'/sitemap.xml');
+    assert.equal(fallbackSitemap.status,200);
+    assert.match(fallbackSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/project\/known-validated-test-project<\/loc>/);
+    assert.doesNotMatch(fallbackSitemap.body,/\/project\/unsafe\/slug/);
+    assert.match((await waitForOutput(fallbackOutput,output=>output.includes('Failed to include published projects in sitemap'))),/quota/);
+    console.log('SEO/media smoke checks passed: database-independent startup, static SEO assets, privacy-safe diagnostics, published-URL sitemap fallback, auth headers, analytics, media delivery, caching, gzip, validators, ranges and redirects.');
   }finally{
-    if(quotaChild){quotaChild.kill();await new Promise(resolve=>{if(quotaChild.exitCode!==null)resolve();else quotaChild.once('exit',resolve)})}
-    child.kill();
-    await new Promise(resolve=>{if(child.exitCode!==null)resolve();else child.once('exit',resolve)});
+    fs.writeFileSync(path.join(temp,'db-release'),'release');
+    for(const childProcess of [quotaChild,connectionChild,fallbackChild,child])await stopChild(childProcess);
     fs.rmSync(temp,{recursive:true,force:true});
-    portServer.close();
+    if(portServer.listening)portServer.close();
   }
 })().catch(error=>{console.error(error);process.exitCode=1});
