@@ -1,0 +1,83 @@
+[
+  {
+    "id": 1,
+    "slug": "trimurti-dham",
+    "title": "Trimurti Dham",
+    "category": "Culture & Heritage",
+    "summary": "An immersive temple and heritage experience inspired by three divine forms.",
+    "featured": 1,
+    "sort": 1
+  },
+  {
+    "id": 2,
+    "slug": "tavola",
+    "title": "Tavola",
+    "category": "Food & Hospitality",
+    "summary": "A Lisbon restaurant website built around an open kitchen, seasonal dishes and shared tables.",
+    "featured": 1,
+    "sort": 2
+  },
+  {
+    "id": 3,
+    "slug": "ravioli-specials",
+    "title": "Ravioli Specials",
+    "category": "Food & Hospitality",
+    "summary": "Fresh, small-batch ravioli with generous fillings and slow-made sauces.",
+    "featured": 1,
+    "sort": 3
+  },
+  {
+    "id": 4,
+    "slug": "clove",
+    "title": "Clove",
+    "category": "Consumer Products",
+    "summary": "A playful toothpaste brand experience focused on fresh breath and a brighter daily routine.",
+    "featured": 1,
+    "sort": 4
+  },
+  {
+    "id": 5,
+    "slug": "premium-coffee",
+    "title": "Premium Coffee",
+    "category": "Food & Beverage",
+    "summary": "A cinematic coffee experience for small-batch roasts and coffee made in Kolkata.",
+    "featured": 1,
+    "sort": 5
+  },
+  {
+    "id": 6,
+    "slug": "natural-coffee",
+    "title": "Natural Coffee",
+    "category": "Food & Beverage",
+    "summary": "A calm product experience for natural 100% Arabica coffee.",
+    "featured": 1,
+    "sort": 6
+  },
+  {
+    "id": 7,
+    "slug": "zahrya-kunafa",
+    "title": "Zahrya Kunafa",
+    "category": "Food & Beverage",
+    "summary": "A premium kataifi dough and instant kunafa experience from Kolkata.",
+    "featured": 1,
+    "sort": 7
+  },
+  {
+    "id": 8,
+    "slug": "pardus-studio",
+    "title": "Pardus Studio",
+    "category": "Creative Studio",
+    "summary": "Bold digital studio website for a multidisciplinary creative and design team.",
+    "featured": 1,
+    "sort": 1
+  },
+  {
+    "id": 9,
+    "slug": "kolibri-studio",
+    "title": "Kolibri Studio",
+    "category": "Creative Studio",
+    "summary": "Expressive hummingbird-inspired brand and digital studio website.",
+    "featured": 1,
+    "sort": 2
+  }
+]

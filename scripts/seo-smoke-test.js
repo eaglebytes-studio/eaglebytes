@@ -58,6 +58,7 @@ const stopChild=async child=>{
   for(const slug of ['kolibri-studio','pardus-studio'])fs.cpSync(path.join(root,'public','demo',slug),path.join(temp,'public','demo',slug),{recursive:true});
   fs.cpSync(path.join(root,'public','demo','media-posters'),path.join(temp,'public','demo','media-posters'),{recursive:true});
   fs.copyFileSync(path.join(root,'server.js'),path.join(temp,'server.js'));
+  fs.copyFileSync(path.join(root,'published-projects-fallback.json'),path.join(temp,'published-projects-fallback.json'));
   fs.copyFileSync(path.join(root,'public','robots.txt'),path.join(temp,'public','robots.txt'));
   for(const name of ['index.html','about.html','services.html','solutions.html','portfolio.html','pricing.html','privacy-policy.html','terms-of-service.html','admin.html','account.html','login.html','register.html','project.html','style.css','site.css','lib.js','site.js','home.js','interaction-guard.js','favicon.svg']){
     fs.copyFileSync(path.join(root,'public',name),path.join(temp,'public',name));
@@ -270,15 +271,24 @@ module.exports={Pool};
     const pendingSitemap=await request(port,'/sitemap.xml');
     assert.equal(pendingSitemap.status,200);assert.doesNotMatch(pendingSitemap.body,/\/project\//);
     const pendingApi=await request(port,'/api/projects');
-    assert.equal(pendingApi.status,503);assert.equal(pendingApi.headers['retry-after'],'5');
+    assert.equal(pendingApi.status,503);assert.equal(pendingApi.headers['retry-after'],'30');
+    const pendingProjects=JSON.parse(pendingApi.body);
+    assert.equal(pendingProjects.fallback,true);assert.equal(pendingProjects.locked,true);
+    assert.ok(pendingProjects.projects.some(project=>project.slug==='kolibri-studio'));
+    assert.ok(pendingProjects.projects.every(project=>project.fallback&&project.demo_url&&project.cover===null));
+    assert.ok(pendingProjects.projects.every(project=>project.source_code===undefined&&project.prompt===undefined));
+    for(const project of pendingProjects.projects)assert.equal((await request(port,project.demo_url)).status,200);
+    const filteredPending=await request(port,'/api/projects?q=KOLIBRI');
+    assert.deepEqual(JSON.parse(filteredPending.body).projects.map(project=>project.slug),['kolibri-studio']);
     const pendingAdminApi=await request(port,'/api/admin/projects');
     assert.equal(pendingAdminApi.status,503);assert.equal(pendingAdminApi.headers['x-robots-tag'],'noindex,nofollow,noarchive');
     fs.writeFileSync(path.join(temp,'db-release'),'release');
     const quotaStartupOutput=await waitForOutput(quotaOutput,output=>output.includes('Neon database quota exceeded'));
     assert.match(quotaStartupOutput,/continuing with static routes/);
     const quotaProjects=await request(port,'/api/projects');
-    assert.equal(quotaProjects.status,500,'database-backed requests should remain explicit failures while Neon is unavailable');
-    assert.equal(JSON.parse(quotaProjects.body).error,'Server error');
+    assert.equal(quotaProjects.status,503,'project reads should expose their fallback while Neon is unavailable');
+    assert.equal(JSON.parse(quotaProjects.body).fallback,true);
+    assert.ok(JSON.parse(quotaProjects.body).projects.length>0);
     const quotaAdminApi=await request(port,'/api/admin/projects');
     assert.equal(quotaAdminApi.status,401,'the admin API must remain authenticated while Neon is unavailable');
     const quotaSitemap=await request(port,'/sitemap.xml');
@@ -297,7 +307,9 @@ module.exports={Pool};
     assert.equal(connectionReady,true,'connection failures should not prevent static pages from starting');
     const connectionStartupOutput=await waitForOutput(connectionOutput,output=>output.includes('Database initialization failed'));
     assert.match(connectionStartupOutput,/continuing with static routes/);
-    assert.equal((await request(port,'/api/projects')).status,500);
+    const connectionProjects=await request(port,'/api/projects');
+    assert.equal(connectionProjects.status,503);
+    assert.equal(JSON.parse(connectionProjects.body).fallback,true);
     await stopChild(connectionChild);
 
     fallbackChild=spawnPgServer('published-cache');
@@ -310,14 +322,12 @@ module.exports={Pool};
     }
     assert.equal(fallbackReady,true);
     assert.equal(await waitForFile(path.join(temp,'db-initialized')),true,'test database schema should initialize');
-    let initializationSettled=false;
+    let validatedSitemap;
     for(let i=0;i<80;i++){
-      const response=await request(port,'/api/projects');
-      if(response.status!==503){initializationSettled=true;break}
+      validatedSitemap=await request(port,'/sitemap.xml');
+      if(validatedSitemap.body.includes('/project/known-validated-test-project'))break;
       await new Promise(resolve=>setTimeout(resolve,10));
     }
-    assert.equal(initializationSettled,true,'database initialization should settle before testing the sitemap cache');
-    const validatedSitemap=await request(port,'/sitemap.xml');
     assert.match(validatedSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/project\/known-validated-test-project<\/loc>/);
     assert.doesNotMatch(validatedSitemap.body,/\/project\/unsafe\/slug/);
     fs.writeFileSync(path.join(temp,'db-offline'),'offline');

@@ -38,6 +38,7 @@ body[data-hero] #nav:not(.float) .logo{text-shadow:0 2px 10px rgba(0,0,0,.8)}
 .work-empty h2,.portfolio-empty h2{font-size:clamp(2rem,4.6vw,4rem);max-width:14ch;margin:0}
 .work-empty p,.portfolio-empty p{color:var(--mut);max-width:50ch;margin:12px 0 0}
 .work-empty .btn{grid-column:2;grid-row:2/4;align-self:center;white-space:nowrap}
+.work-notice{color:var(--mut);font-size:13px;margin:12px 0}
 .portfolio-empty{padding:36px 0 80px;max-width:720px}
 .portfolio-empty-actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:24px}
 .stick{position:sticky;top:0;height:100svh;overflow:hidden;display:flex;flex-direction:column;justify-content:center;padding-top:60px}

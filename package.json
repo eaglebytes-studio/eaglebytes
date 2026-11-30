@@ -11,6 +11,7 @@
     "test:seo": "node scripts/seo-smoke-test.js",
     "optimize:media": "node scripts/optimize-media.js",
     "prepare:demo-media": "node scripts/prepare-demo-media.js",
+    "export:public-fallback": "node scripts/export-public-project-fallback.js",
     "migrate:public": "node --env-file-if-exists=.env scripts/migrate-public-data.js"
   },
   "dependencies": {

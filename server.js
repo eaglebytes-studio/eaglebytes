@@ -10,6 +10,8 @@ const ROOT=__dirname,UP=path.join(ROOT,'uploads'),PUB=path.join(ROOT,'public');
 const GTM_ID=/^GTM-[A-Z0-9]+$/.test(E.GTM_ID||'')?(E.GTM_ID||''):'GTM-T7KT6JZ8';
 const SITE_URL='https://www.eaglebytes.in';
 const ROBOTS_TXT=fs.readFileSync(path.join(PUB,'robots.txt'),'utf8');
+const PUBLIC_PROJECT_FALLBACK=JSON.parse(fs.readFileSync(path.join(ROOT,'published-projects-fallback.json'),'utf8'));
+if(!Array.isArray(PUBLIC_PROJECT_FALLBACK))throw new Error('Published project fallback must be an array');
 fs.mkdirSync(UP,{recursive:true});
 const MEDIA_VARIANT_MANIFEST=path.join(PUB,'media','optimized','manifest.json');
 let optimizedMedia={};
@@ -116,6 +118,18 @@ function withOptimizedMedia(item){
 }
 const media=id=>qa('select id,kind,file from media where project_id=? order by pos,id',id).then(rows=>rows.map(withOptimizedMedia));
 const demoUrl=slug=>fs.existsSync(path.join(PUB,'demo',slug,'index.html'))?`/demo/${slug}/`:null;
+const publicProjectFallback=(search='')=>{
+  const normalizedSearch=String(search||'').toLowerCase();
+  return PUBLIC_PROJECT_FALLBACK
+    .filter(project=>typeof project.slug==='string'&&/^[\w-]+$/.test(project.slug)&&demoUrl(project.slug))
+    .filter(project=>!normalizedSearch||(project.title+' '+project.category+' '+project.summary).toLowerCase().includes(normalizedSearch))
+    .map(project=>({...project,live_url:'',demo_url:demoUrl(project.slug),cover:null,fallback:true}))
+};
+function sendPublicProjectFallback(res,search=''){
+  res.setHeader('X-Robots-Tag','noindex,nofollow,noarchive');
+  res.setHeader('Retry-After','30');
+  return send(res,503,{error:'Live project data is temporarily unavailable.',fallback:true,locked:true,projects:publicProjectFallback(search)})
+}
 async function save(id,d){
   const v=F.map(k=>String(d[k]??'').trim());if(!v[0])throw bad('Title is required');
   if(v[4]&&!/^https?:\/\/\S+$/i.test(v[4]))throw bad('Link must start with http:// or https://');
@@ -144,10 +158,17 @@ R('POST','/api/login',async c=>{limit(c.req);const d=await body(c.req),u=await q
   if(!u||!checkPw(String(d.password||''),u.hash))throw bad('Wrong email or password',401);cookie(c.res,token(u),604800);send(c.res,200,{ok:true})});
 R('POST','/api/logout',async c=>{cookie(c.res,'',0);send(c.res,200,{ok:true})});
 R('GET','/api/me',async c=>send(c.res,200,{user:c.user,sub:c.user?(await activeSub(c.user.id))||null:null}));
-R('GET','/api/projects',async c=>{const s=(c.q.get('q')||'').toLowerCase();
-  const rows=(await qa("select p.id,p.slug,p.title,p.category,p.summary,p.live_url,p.featured,p.sort,(select m.kind from media m where m.project_id=p.id order by m.pos,m.id limit 1) cover_kind,(select m.file from media m where m.project_id=p.id order by m.pos,m.id limit 1) cover_file from projects p where p.published=1 order by p.id desc")).filter(r=>!s||(r.title+' '+r.category+' '+r.summary).toLowerCase().includes(s));
-  const projects=rows.map(r=>({...r,demo_url:demoUrl(r.slug),cover:r.cover_file?withOptimizedMedia({kind:r.cover_kind,file:r.cover_file}):null}));
-  send(c.res,200,{locked:!(await hasAccess(c.user)),projects})});
+R('GET','/api/projects',async c=>{
+  const search=(c.q.get('q')||'').toLowerCase();
+  try{
+    const rows=(await qa("select p.id,p.slug,p.title,p.category,p.summary,p.live_url,p.featured,p.sort,(select m.kind from media m where m.project_id=p.id order by m.pos,m.id limit 1) cover_kind,(select m.file from media m where m.project_id=p.id order by m.pos,m.id limit 1) cover_file from projects p where p.published=1 order by p.id desc")).filter(r=>!search||(r.title+' '+r.category+' '+r.summary).toLowerCase().includes(search));
+    const projects=rows.map(r=>({...r,demo_url:demoUrl(r.slug),cover:r.cover_file?withOptimizedMedia({kind:r.cover_kind,file:r.cover_file}):null}));
+    return send(c.res,200,{locked:!(await hasAccess(c.user)),projects})
+  }catch(error){
+    console.error('Serving published project fallback after database failure:',error.message);
+    return sendPublicProjectFallback(c.res,search)
+  }
+});
 R('GET','/api/projects/:slug',async c=>{const p=await q('select * from projects where slug=? and (published=1 or ?)',c.p.slug,c.user?.role==='admin'?1:0);if(!p)throw bad('Project not found',404);
   const open=await hasAccess(c.user),o={id:p.id,slug:p.slug,title:p.title,category:p.category,summary:p.summary,description:p.description,live_url:p.live_url,demo_url:demoUrl(p.slug),media:await media(p.id),locked:!open,has_source:!!p.source_code,has_prompt:!!p.prompt};
   if(open){o.source_code=p.source_code;o.prompt=p.prompt}send(c.res,200,o)});
@@ -357,6 +378,9 @@ const server=http.createServer(async(req,res)=>{try{
     res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(body)}
   if(indexNowKey&&pn===`/${indexNowKey}.txt`){res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'});return res.end(indexNowKey)}
   if(pn==='/__site-config.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(`window.GTM_ID=${JSON.stringify(GTM_ID)};`)}
+  if(pool&&!databaseInitializationComplete&&req.method==='GET'&&pn==='/api/projects'){
+    return sendPublicProjectFallback(res,p.searchParams.get('q')||'')
+  }
   if(pool&&!databaseInitializationComplete&&(pn.startsWith('/api/')||/^\/project\/[\w-]+$/.test(pn))){
     const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Retry-After':'5'};
     if(pn.startsWith('/api/'))headers['X-Robots-Tag']='noindex,nofollow,noarchive';

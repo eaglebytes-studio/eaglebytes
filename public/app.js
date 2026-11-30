@@ -5,12 +5,18 @@ function drawNav(){nav.replaceChildren(h('a',{class:'logo',href:'#/'},'Eagle',h(
  h('a',{href:'#/'},'Projects'),h('a',{href:'#/pricing'},'Pricing'),me.user?.role==='admin'&&h('a',{href:'/admin'},'Admin'),
  me.user?h('a',{href:'#/account'},'Account'):h('a',{class:'btn sm',href:'#/login'},'Log in')))}
 const lockedBadge=()=>h('span',{class:'badge'},'🔒 Subscribers');
-async function home(){document.title='Eaglebytes Projects';const grid=h('div',{class:'grid'}),inp=h('input',{class:'search',type:'search',placeholder:'Search projects…','aria-label':'Search projects'});
- const draw=async()=>{const d=await api('/projects?q='+encodeURIComponent(inp.value));grid.replaceChildren(...(d.projects.length?d.projects.map(p=>h('a',{class:'card',href:'#/p/'+p.slug},
-  h('div',{class:'box'},p.cover?mediaEl(p.cover,{alt:p.title,autoplay:true,loop:true}):null,d.locked&&lockedBadge()),
-  h('div',{class:'meta'},h('small',0,p.category||'Project'),h('h3',0,p.title),h('p',0,p.summary)))):[h('div',{class:'empty'},'No projects found.')]))};
+async function home(){document.title='Eaglebytes Projects';const grid=h('div',{class:'grid'}),status=h('p',{class:'work-notice','aria-live':'polite'}),inp=h('input',{class:'search',type:'search',placeholder:'Search projects…','aria-label':'Search projects'});
+ const draw=async()=>{
+  let d;
+  try{d=await api('/projects?q='+encodeURIComponent(inp.value))}
+  catch(e){if(e.data&&e.data.fallback)d=e.data;else{status.textContent='Projects could not be loaded: '+e.message;grid.replaceChildren();return}}
+  status.textContent=d.fallback?'Showing saved published projects while the live portfolio service is unavailable.':'';
+  grid.replaceChildren(...(d.projects.length?d.projects.map(p=>h('a',{class:'card',href:d.fallback&&p.demo_url?p.demo_url:'#/p/'+p.slug},
+   h('div',{class:'box'},p.cover?mediaEl(p.cover,{alt:p.title,autoplay:true,loop:true}):null,d.locked&&lockedBadge()),
+   h('div',{class:'meta'},h('small',0,p.category||'Project'),h('h3',0,p.title),h('p',0,p.summary)))):[h('div',{class:'empty'},'No projects found.')]))
+ };
  let t;inp.oninput=()=>{clearTimeout(t);t=setTimeout(draw,200)};
- app.replaceChildren(h('div',{class:'wrap'},h('section',{class:'hero'},h('h1',0,'Projects, source code and prompts.'),h('p',0,'Browse everything we have built. Subscribers can open the full source code and the prompts behind each project.'),inp),grid));await draw()}
+ app.replaceChildren(h('div',{class:'wrap'},h('section',{class:'hero'},h('h1',0,'Projects, source code and prompts.'),h('p',0,'Browse everything we have built. Subscribers can open the full source code and the prompts behind each project.'),inp),status,grid));await draw()}
 function copyBtn(get){const b=h('button',{class:'btn ghost sm',onclick:async()=>{try{await navigator.clipboard.writeText(get());b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)}catch{b.textContent='Copy failed'}}},'Copy');return b}
 function panel(title,text,locked,has){if(!has)return null;
  if(!locked)return h('div',{class:'panel'},h('div',{class:'ph'},title,copyBtn(()=>text)),h('pre',0,text));
