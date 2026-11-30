@@ -9,6 +9,7 @@ if(SECRET.length<24){console.error('Set JWT_SECRET (24+ characters) in .env');pr
 const ROOT=__dirname,UP=path.join(ROOT,'uploads'),PUB=path.join(ROOT,'public');
 const GTM_ID=/^GTM-[A-Z0-9]+$/.test(E.GTM_ID||'')?(E.GTM_ID||''):'GTM-T7KT6JZ8';
 const SITE_URL='https://www.eaglebytes.in';
+const ROBOTS_TXT=fs.readFileSync(path.join(PUB,'robots.txt'),'utf8');
 fs.mkdirSync(UP,{recursive:true});
 const MEDIA_VARIANT_MANIFEST=path.join(PUB,'media','optimized','manifest.json');
 let optimizedMedia={};
@@ -316,7 +317,7 @@ http.createServer(async(req,res)=>{try{
   if(hostname==='eaglebytes.in'||hostname==='www.eaglebytes.in'&&forwardedProto==='http'){
     res.writeHead(308,{Location:`https://www.eaglebytes.in${p.pathname}${p.search}`,'Cache-Control':'public, max-age=86400'});return res.end()}
   if(pn==='/robots.txt'){
-    res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(`User-agent: Googlebot\nAllow: /\n\nUser-agent: Bingbot\nAllow: /\n\nUser-agent: *\nAllow: /\n\nDisallow: /api/\nDisallow: /admin\nDisallow: /account\nDisallow: /login\nDisallow: /register\nSitemap: ${SITE_URL}/sitemap.xml\n`)}
+    res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=300, must-revalidate','X-Content-Type-Options':'nosniff'});return res.end(ROBOTS_TXT)}
   if(pn==='/sitemap.xml'){
     const urls=PUBLIC_STATIC_PAGES.map(page=>{const stat=fs.statSync(path.join(PUB,page.file));return{path:page.path,changefreq:page.changefreq,priority:page.priority,lastmod:stat.mtime.toISOString().slice(0,10)}});
     for(const dir of fs.readdirSync(path.join(PUB,'demo'),{withFileTypes:true}).filter(e=>e.isDirectory())){

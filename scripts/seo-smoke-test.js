@@ -30,6 +30,7 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
   for(const slug of ['kolibri-studio','pardus-studio'])fs.cpSync(path.join(root,'public','demo',slug),path.join(temp,'public','demo',slug),{recursive:true});
   fs.cpSync(path.join(root,'public','demo','media-posters'),path.join(temp,'public','demo','media-posters'),{recursive:true});
   fs.copyFileSync(path.join(root,'server.js'),path.join(temp,'server.js'));
+  fs.copyFileSync(path.join(root,'public','robots.txt'),path.join(temp,'public','robots.txt'));
   for(const name of ['index.html','about.html','services.html','solutions.html','portfolio.html','pricing.html','privacy-policy.html','terms-of-service.html','admin.html','account.html','login.html','register.html','project.html','style.css','site.css','lib.js','site.js','home.js','interaction-guard.js']){
     fs.copyFileSync(path.join(root,'public',name),path.join(temp,'public',name));
   }
@@ -57,10 +58,13 @@ const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject)
 
     const robots=await request(port,'/robots.txt');
     assert.equal(robots.status,200);assert.match(robots.headers['content-type'],/text\/plain/);
-    assert.match(robots.body,/User-agent: Googlebot[\s\S]*Allow: \//);assert.match(robots.body,/User-agent: Bingbot[\s\S]*Allow: \//);
+    assert.match(robots.body,/^User-agent: \*\r?\nAllow: \//);
+    assert.equal((robots.body.match(/^User-agent:/gm)||[]).length,1);
+    for(const route of ['/api/','/admin','/account','/login','/register'])assert.match(robots.body,new RegExp(`Disallow: ${route.replace('/','\\/')}`));
+    assert.match(robots.headers['cache-control'],/max-age=300/);
+    assert.doesNotMatch(robots.body,/Disallow: \/uploads\//);
     assert.match(robots.body,/Sitemap: https:\/\/www\.eaglebytes\.in\/sitemap\.xml/);
     assert.match(robots.body,/\nSitemap:/);
-    assert.doesNotMatch(robots.body,/Disallow: \/uploads\//);
 
     const sitemap=await request(port,'/sitemap.xml');
     assert.equal(sitemap.status,200);assert.match(sitemap.headers['content-type'],/application\/xml/);
