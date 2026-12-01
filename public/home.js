@@ -28,12 +28,16 @@ ready.then(async()=>{
   sel.style.height='auto';
   sel.replaceChildren(h('div',{class:'wrap work-empty'},h('span',{class:'eyebrow'},'Selected work'),h('h2',0,'Project stories are on the way.'),h('p',0,'We are preparing the portfolio. Tell us what you want to build.'),h('a',{class:'btn',href:'#start'},'Start a project ↗')));
  }
- const msg=$('ok'),btn=$('send');
+ const msg=$('ok'),btn=$('send'),contactForm=document.querySelector('.formcard');let formStarted=false;
+ const markFormStarted=()=>{if(formStarted)return;formStarted=true;window.EaglebytesAnalytics?.track('form_start')};
+ contactForm?.addEventListener('input',markFormStarted);
+ contactForm?.addEventListener('change',markFormStarted);
  btn.onclick=async()=>{msg.className='msg';msg.textContent='';btn.disabled=true;
-  try{await api('/contact',{method:'POST',body:{name:$('f1').value,email:$('f2').value,phone:$('f5').value,website:$('f6').value,budget:$('f3').value,timeline:$('f7').value,message:$('f4').value,
+  try{await api('/contact',{method:'POST',body:{name:$('f1').value,email:$('f2').value,phone:$('f5').value,website:$('f6').value,website_confirm:$('hp').value,budget:$('f3').value,timeline:$('f7').value,message:$('f4').value,
    services:[...document.querySelectorAll('#chips input:checked')].map(x=>x.value)}});
-   msg.className='msg ok';msg.textContent='Thank you. We have your enquiry and will reply within one working day.';['f1','f2','f5','f6','f4'].forEach(i=>$(i).value='');document.querySelectorAll('#chips input').forEach(x=>x.checked=false)}
-  catch(e){msg.textContent=e.message}btn.disabled=false};
+   window.EaglebytesAnalytics?.track('form_submit');window.EaglebytesAnalytics?.track('generate_lead');
+   msg.className='msg ok';msg.textContent='Thank you. We have your enquiry and will reply within one working day.';['f1','f2','f5','f6','f4','hp'].forEach(i=>$(i).value='');document.querySelectorAll('#chips input').forEach(x=>x.checked=false)}
+  catch(e){msg.textContent=e.message;if(e.status===503)msg.append(' ',h('a',{href:'mailto:hello@eaglebytes.in'},'Email us'))}btn.disabled=false};
  const enquiry=new URLSearchParams(location.search).get('enquiry');
  if(enquiry)$('f4').value=enquiry;
  if(location.hash==='#start'||enquiry)setTimeout(()=>$('start').scrollIntoView(),50)});

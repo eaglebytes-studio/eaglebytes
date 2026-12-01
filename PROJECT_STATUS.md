@@ -1,5 +1,20 @@
 # EagleBytes project status
 
+## Current implementation phase — 1 December 2026
+
+The SEO/content and lead-generation work below is implemented in the local worktree and has **not been deployed or verified against production in this phase**.
+
+- Added 13 static service pages with distinct titles/descriptions, visible scoped content, FAQs, canonical URLs, Service/Breadcrumb structured data, sitemap entries and links from `/services`.
+- Strengthened shared Organization/WebSite/WebPage metadata and social preview tags without inventing a street address, reviews, credentials or outcomes.
+- Added allow-listed analytics interaction events that remain disabled until optional analytics consent. Events contain no form field values. Actual GTM/GA4 collection still requires production verification and suitable container triggers.
+- Added a hidden contact anti-spam field. When enquiry storage fails, the API returns HTTP 503 and the form explicitly offers email; it cannot guarantee durable lead capture while Neon is unavailable.
+- Updated privacy disclosure and provided keyword mapping, content calendar, SEO implementation, SEM-readiness, lead-generation and deployment documents. Calendar and campaign plans are proposals, not published content or active ads.
+- `npm run generate:service-pages` and `npm run test:seo` pass locally. Tests include all service routes/metadata/schema/sitemap links, consent gating, anti-spam behavior, database-outage contact handling and the existing SEO/media regressions.
+
+**Still blocked or unverified:** Neon quota must be resolved before safely adding CRM fields, source attribution, durable deduplication or database-backed blog publishing. No schema migration was run. No Ads campaign/spend, paid service, GTM publish, DNS change or production deployment was made. Google and Bing Live URL Inspection must be run manually after deployment; earlier reported Bing robots blocking remains unresolved, and simulated user-agent tests are not proof of crawler access.
+
+See [SEO_IMPLEMENTATION_REPORT.md](./SEO_IMPLEMENTATION_REPORT.md), [KEYWORD_MAPPING.md](./KEYWORD_MAPPING.md), [CONTENT_CALENDAR.md](./CONTENT_CALENDAR.md), [SEM_CAMPAIGN_PLAN.md](./SEM_CAMPAIGN_PLAN.md), [LEAD_GENERATION_REPORT.md](./LEAD_GENERATION_REPORT.md) and [DEPLOYMENT_CHECKLIST.md](./DEPLOYMENT_CHECKLIST.md).
+
 ## Release status
 
 Commit `d776ade` (“Optimize video delivery and technical SEO”) was pushed to `deploy/render-neon-r2`; production serves the new hashed hero and optimized assets. The release preserves the existing branding, admin/CRM, forms, analytics consent behavior, SEO routes and integrations.
@@ -10,9 +25,9 @@ The application is a Node.js HTTP server with static HTML/CSS/JavaScript, Neon P
 
 ## SEO and performance implementation
 
-- Public pages are crawlable by Googlebot and Bingbot; admin, account, login and registration retain noindex/no-store protection.
+- robots.txt rules allow public pages and assets; admin, account, login and registration retain noindex/no-store protection. Production Google/Bing Live URL access is not established by user-agent simulations, and the latest user-reported Bing inspection still showed a robots block.
 - `/robots.txt` and `/sitemap.xml` are served by the Node server. HTTPS `www.eaglebytes.in` is canonical, and sitemap generation includes static pages and published project URLs when the database is available.
-- Public pages and project pages retain titles, descriptions, Open Graph metadata, canonical URLs and JSON-LD. Optional IndexNow support uses the `INDEXNOW_KEY` environment variable.
+- Public pages and project pages retain titles, descriptions, Open Graph metadata, canonical URLs and JSON-LD. This local phase adds specialist service-page metadata. Optional IndexNow support uses the `INDEXNOW_KEY` environment variable.
 - Portfolio video sources are deferred; WebP posters load first; responsive hashed variants initialize on viewport proximity/interaction. Reduced-motion/data-saving and one-active-video behavior are supported.
 - The original hero and Neon source videos remain preserved. The built-in server delivers versioned local assets with immutable caching, validators and byte ranges, and compresses suitable text resources. MP4 is not compressed.
 - Future randomized public uploads set immutable Cache-Control metadata. The seven existing public Neon video objects now have one-year immutable caching.
@@ -46,4 +61,4 @@ Generated media: responsive hero derivatives/poster; seven desktop and seven mob
 
 Reports: [PERFORMANCE_REPORT.md](./PERFORMANCE_REPORT.md), [VIDEO_OPTIMIZATION_REPORT.md](./VIDEO_OPTIMIZATION_REPORT.md), [ASSET_INVENTORY.csv](./ASSET_INVENTORY.csv), [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md), and [ROLLBACK_PLAN.md](./ROLLBACK_PLAN.md).
 
-Four prior untracked planning files (`SEO_AUDIT.md`, `KEYWORD_STRATEGY.md`, `CONTENT_PLAN.md`, `LEAD_GENERATION_PLAN.md`) were excluded from release commit `d776ade`; they remain untouched in the worktree.
+At the time of release commit `d776ade`, the four planning files (`SEO_AUDIT.md`, `KEYWORD_STRATEGY.md`, `CONTENT_PLAN.md`, `LEAD_GENERATION_PLAN.md`) were excluded. This later implementation phase updates those plans and adds the reports listed above; none of these latest changes is in that release.

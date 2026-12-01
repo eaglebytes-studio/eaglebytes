@@ -14,9 +14,17 @@ const app=document.getElementById('app'),navEl=document.getElementById('nav'),dr
 let showCookieSettings=()=>{};
 const GTM_ID=window.GTM_ID||'GTM-T7KT6JZ8';
 function setAnalyticsConsent(allowed){
+ if(window.EaglebytesAnalytics)window.EaglebytesAnalytics.setConsent(allowed);
  window.gtag('consent','update',{analytics_storage:allowed?'granted':'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
  if(allowed)window.loadTagManager();
 }
+document.addEventListener('click',event=>{
+ const link=event.target instanceof Element?event.target.closest('a[href]'):null;
+ if(!link)return;
+ const href=link.getAttribute('href')||'';
+ const eventName=/^https?:\/\/wa\.me\//i.test(href)?'whatsapp_click':/^tel:/i.test(href)?'phone_click':/^mailto:/i.test(href)?'email_click':'';
+ if(eventName)window.EaglebytesAnalytics?.track(eventName)
+});
 const closeDrop=()=>{dropEl.classList.remove('open');const b=document.getElementById('mb');b&&b.setAttribute('aria-expanded','false')};
 function drawNav(){const u=ME.user,L=[['/portfolio','Portfolio'],['/services','Services'],['/solutions','Solutions'],['/about','About'],['/pricing','Pricing']];
  navEl.replaceChildren(h('a',{class:'logo',href:'/'},'Eagle',h('b',0,'bytes')),
@@ -125,7 +133,8 @@ async portfolio(){document.title='Portfolio – Eaglebytes';let d;
  const head=h('div',{class:'pagehead portfolio-head'},h('h1',0,'Portfolio.'),...(d.projects.length?[h('p',{class:'muted'},d.fallback?'Saved published projects. Open a demo to explore it.':'Open a website. Explore it for yourself.')]:[]));
  if(d.fallback)notice.textContent='Live project data is temporarily unavailable; these saved published projects link to available demos.';
  if(d.projects.length){draw();app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},head,notice,f,g))}
- else app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},head,h('div',{class:'portfolio-empty'},h('h2',0,'Our portfolio is being prepared.'),h('p',0,'We are preparing our project stories. In the meantime, explore our services or tell us what you need.'),h('div',{class:'portfolio-empty-actions'},h('a',{class:'btn',href:'/services'},'Explore services →'),h('a',{class:'link',href:'/#start'},'Start a project →')))))},
+ else app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},head,h('div',{class:'portfolio-empty'},h('h2',0,'Our portfolio is being prepared.'),h('p',0,'We are preparing our project stories. In the meantime, explore our services or tell us what you need.'),h('div',{class:'portfolio-empty-actions'},h('a',{class:'btn',href:'/services'},'Explore services →'),h('a',{class:'link',href:'/#start'},'Start a project →')))));
+ window.EaglebytesAnalytics?.track('portfolio_view')},
 async project(){const slug=decodeURIComponent(location.pathname.split('/').pop());let p;
  try{p=await api('/projects/'+encodeURIComponent(slug))}catch(e){return app.replaceChildren(h('div',{class:'wrap empty'},e.message,' ',h('a',{href:'/portfolio'},'Back to portfolio')))}
  document.title=p.title+' – Eaglebytes';const view=h('div',{class:'view'}),thumbs=h('div',{class:'thumbs'});
@@ -152,15 +161,18 @@ account(){if(!ME.user){location.href='/login';return}document.title='Account –
 services(){document.title='Services – Eaglebytes';const L=h('div'),J=h('div',{class:'jump',role:'group','aria-label':'Jump to a service'});
  SVC.forEach((d,i)=>{L.append(h('article',{class:'sv',id:'svc-'+(i+1)},h('div',0,h('span',{class:'nn'},h('b',0,'0'+(i+1)),d[0]),h('h3',0,d[1]),h('div',{class:'tg'},d[2]),h('p',0,d[3]),h('a',{class:'btn',href:'/#start'},'Request a quote ↗')),h('ul',0,h('small',0,'What is included'),d[4].map(x=>h('li',0,x)))));
   J.append(h('button',{type:'button',onclick:()=>document.getElementById('svc-'+(i+1)).scrollIntoView({behavior:'smooth'})},d[1]))});
- app.replaceChildren(h('div',{class:'wrap'},h('div',{class:'pagehead'},h('h1',0,'Services.')),h('p',{class:'lead'},'Websites, custom software, AI and marketing from one studio. Pick a single service or combine them. Every project starts with a short call and a written quote.'),J,L,h('div',{class:'pcta'},h('a',{class:'btn',href:'/#start'},'Request a quote ↗'),h('a',{class:'link',href:'mailto:hello@eaglebytes.in'},'hello@eaglebytes.in'))))},
+  const links=h('section',{class:'service-detail-links','aria-labelledby':'service-detail-links-title'},h('h2',{id:'service-detail-links-title'},'Explore a specific service'),
+   h('div',{class:'service-link-grid'},...(window.SERVICE_DETAIL_PAGES||[]).map(({name,slug})=>h('a',{class:'service-link-card',href:'/services/'+slug},h('h3',0,name),h('span',0,'View service details →')))));
+  app.replaceChildren(h('div',{class:'wrap'},h('div',{class:'pagehead'},h('h1',0,'Services.')),h('p',{class:'lead'},'Websites, custom software, AI and marketing from one studio. Pick a single service or combine them. Every project starts with a short call and a written quote.'),J,L,links,h('div',{class:'pcta'},h('a',{class:'btn',href:'/#start'},'Request a quote ↗'),h('a',{class:'link',href:'mailto:hello@eaglebytes.in'},'hello@eaglebytes.in'))));
+  window.EaglebytesAnalytics?.track('service_view')},
 solutions(){document.title='Solutions – Eaglebytes';
  const industries=[
-  ['01','Healthcare','HIPAA-aware patient portals, telemedicine, and clinical workflows.'],
-  ['02','Finance','KYC, dashboards, and regulatory-grade audit trails.'],
-  ['03','Education','LMS platforms, admissions, and student engagement.'],
-  ['04','Manufacturing','IoT dashboards, MES integrations, and production visibility.'],
-  ['05','E-Commerce','High-conversion storefronts with modern checkout and CMS.'],
-  ['06','Startups','MVPs shipped in weeks — designed to scale.']
+  ['01','Healthcare','Patient-facing and administrative workflows scoped with privacy, access and operational requirements in mind.'],
+  ['02','Finance','Business workflows and reporting scoped with the organisation’s access, data and review requirements.'],
+  ['03','Education','Web experiences and learning or admissions workflows planned around users and the tools already in place.'],
+  ['04','Manufacturing','Operations views and system integrations assessed against available data and existing processes.'],
+  ['05','E-Commerce','Storefronts planned around product content, checkout requirements and the selected platform.'],
+  ['06','Startups','Early product scope and release planning based on validated requirements; timelines are agreed in writing.']
  ];
  const cards=industries.map(([num,title,copy])=>h('article',{class:'industry-card'},
   h('span',{class:'industry-number'},num),
@@ -168,7 +180,7 @@ solutions(){document.title='Solutions – Eaglebytes';
   h('p',0,copy),
   h('a',{class:'industry-link',href:'/?enquiry='+encodeURIComponent('I would like to discuss a project for the '+title+' industry.')+'#start'},'Discuss your project',' →')));
  app.replaceChildren(h('div',{class:'wrap solutions-wrap'},
-  h('header',{class:'solutions-head'},h('p',{class:'eyebrow'},'Industry solutions'),h('h1',0,'Built for your industry.'),h('p',{class:'lead'},'We adapt proven engineering patterns to the regulatory, operational, and user-experience realities of your industry.')),
+  h('header',{class:'solutions-head'},h('p',{class:'eyebrow'},'Industry solutions'),h('h1',0,'Built for your industry.'),h('p',{class:'lead'},'We start by understanding your users, workflows and constraints. Domain, integration and compliance requirements are confirmed during discovery.')),
   h('section',{class:'industry-grid','aria-label':'Industries we serve'},...cards),
   h('div',{class:'pcta'},h('a',{class:'btn',href:'/#start'},'Start a project ↗'),h('a',{class:'link',href:'/services'},'Explore our services →'))))}};
 function authForm(reg){document.title=(reg?'Create account':'Log in')+' – Eaglebytes';const msg=h('p',{class:'msg'}),em=h('input',{class:'i',type:'email',id:'em',autocomplete:'email',required:true}),pw=h('input',{class:'i',type:'password',id:'pw',autocomplete:reg?'new-password':'current-password',required:true,minlength:8}),nm=h('input',{class:'i',id:'nm',autocomplete:'name'});
@@ -184,4 +196,5 @@ async function subscribe(plan,btn,msg){if(!ME.user){location.href='/login';retur
    handler:async r=>{try{await api('/subscribe/verify',{method:'POST',body:r});location.reload()}catch(e){msg.textContent=e.message}},modal:{ondismiss:()=>btn.disabled=false}}).open()
  }catch(e){msg.textContent=e.message;btn.disabled=false}}
 const ready=(async()=>{try{ME=await api('/me')}catch{}drawNav();drawMobileDock();drawFoot();drawCookieConsent();pos();addEventListener('scroll',pos,{passive:true});
+ if(PAGE==='service-detail')window.EaglebytesAnalytics?.track('service_view');
  if(PG[PAGE])try{await PG[PAGE]()}catch(e){app.replaceChildren(h('div',{class:'wrap empty'},e.message))}})();

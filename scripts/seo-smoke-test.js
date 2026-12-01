@@ -4,10 +4,12 @@ const fs=require('node:fs');
 const http=require('node:http');
 const os=require('node:os');
 const path=require('node:path');
+const vm=require('node:vm');
 const {spawn}=require('node:child_process');
 const {DatabaseSync}=require('node:sqlite');
 
 const root=path.resolve(__dirname,'..');
+const serviceGenerator=require('./generate-service-pages');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'eaglebytes-seo-test-'));
 const portServer=http.createServer();
 const request=(port,url,headers={})=>new Promise((resolve,reject)=>{
@@ -16,6 +18,14 @@ const request=(port,url,headers={})=>new Promise((resolve,reject)=>{
   });
   req.setTimeout(5000,()=>req.destroy(new Error(`Request timed out: ${url}`)));
   req.on('error',reject);req.end();
+});
+const postJson=(port,url,value)=>new Promise((resolve,reject)=>{
+  const body=JSON.stringify(value);
+  const req=http.request({hostname:'127.0.0.1',port,path:url,method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)}},res=>{
+    const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>{const responseBody=Buffer.concat(chunks);resolve({status:res.statusCode,headers:res.headers,body:responseBody.toString('utf8'),bytes:responseBody.length})});
+  });
+  req.setTimeout(5000,()=>req.destroy(new Error(`Request timed out: ${url}`)));
+  req.on('error',reject);req.end(body);
 });
 const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject);portServer.listen(0,'127.0.0.1',()=>{const port=portServer.address().port;portServer.close(error=>error?reject(error):resolve(port))})});
 const collectOutput=child=>{
@@ -48,10 +58,29 @@ const stopChild=async child=>{
 
 (async()=>{
   const port=await getPort();
+  const serviceData=JSON.parse(fs.readFileSync(path.join(root,'service-pages.json'),'utf8'));
+  serviceGenerator.validate();
+  const escapedService=serviceGenerator.render({...serviceData.pages[0],intro:'<script>alert("x")</script>'});
+  assert.doesNotMatch(escapedService,/<script>alert/,'service content must not inject executable markup');
+  assert.match(escapedService,/&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
+  const htmlEscape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const xmlEscape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+  const regexEscape=value=>String(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const analyticsCalls=[];
+  const analyticsWindow={gtag:(...args)=>analyticsCalls.push(args)};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'public','analytics.js'),'utf8'),{window:analyticsWindow});
+  assert.equal(analyticsWindow.EaglebytesAnalytics.track('service_view'),false,'analytics should remain off before consent');
+  analyticsWindow.EaglebytesAnalytics.setConsent(true);
+  assert.equal(analyticsWindow.EaglebytesAnalytics.track('unapproved_event'),false,'unapproved events should not be sent');
+  assert.equal(analyticsWindow.EaglebytesAnalytics.track('generate_lead',{email:'must-not-be-sent@example.test'}),true);
+  assert.deepEqual(analyticsCalls,[['event','generate_lead']],'consented analytics must send only an allow-listed event name');
+  analyticsWindow.EaglebytesAnalytics.setConsent(false);
+  assert.equal(analyticsWindow.EaglebytesAnalytics.track('generate_lead'),false,'analytics should stop after consent is withdrawn');
   fs.mkdirSync(path.join(temp,'public','demo'),{recursive:true});
   fs.mkdirSync(path.join(temp,'public','media'),{recursive:true});
   fs.mkdirSync(path.join(temp,'public','fonts'),{recursive:true});
   fs.mkdirSync(path.join(temp,'public','media','optimized'),{recursive:true});
+  fs.cpSync(path.join(root,'public','services'),path.join(temp,'public','services'),{recursive:true});
   const demoTestDir=path.join(temp,'public','demo','lazy-media-smoke');
   fs.mkdirSync(demoTestDir,{recursive:true});
   fs.writeFileSync(path.join(demoTestDir,'index.html'),'<!doctype html><html><head><title>Demo video test</title></head><body><video src="media/clip.mp4" autoplay muted preload="auto"></video></body></html>');
@@ -59,8 +88,9 @@ const stopChild=async child=>{
   fs.cpSync(path.join(root,'public','demo','media-posters'),path.join(temp,'public','demo','media-posters'),{recursive:true});
   fs.copyFileSync(path.join(root,'server.js'),path.join(temp,'server.js'));
   fs.copyFileSync(path.join(root,'published-projects-fallback.json'),path.join(temp,'published-projects-fallback.json'));
+  fs.copyFileSync(path.join(root,'service-pages.json'),path.join(temp,'service-pages.json'));
   fs.copyFileSync(path.join(root,'public','robots.txt'),path.join(temp,'public','robots.txt'));
-  for(const name of ['index.html','about.html','services.html','solutions.html','portfolio.html','pricing.html','privacy-policy.html','terms-of-service.html','admin.html','account.html','login.html','register.html','project.html','style.css','site.css','lib.js','site.js','home.js','interaction-guard.js','favicon.svg']){
+  for(const name of ['index.html','about.html','services.html','solutions.html','portfolio.html','pricing.html','privacy-policy.html','terms-of-service.html','admin.html','account.html','login.html','register.html','project.html','style.css','site.css','lib.js','site.js','home.js','analytics.js','interaction-guard.js','favicon.svg']){
     fs.copyFileSync(path.join(root,'public',name),path.join(temp,'public',name));
   }
   for(const name of fs.readdirSync(path.join(root,'public','fonts')).filter(name=>name.endsWith('.woff2'))){
@@ -112,6 +142,10 @@ const stopChild=async child=>{
     assert.ok(csp['frame-src'].includes('https://www.googletagmanager.com'),'frame-src should allow GTM');
     assert.match(home.body,/<meta name="robots" content="index,follow/);
     assert.match(home.body,/<script type="application\/ld\+json">[\s\S]*"@type":"WebPage"/);
+    assert.match(home.body,/"@type":"Organization","@id":"https:\/\/www\.eaglebytes\.in\/#organization"/);
+    assert.match(home.body,/twitter:card" content="summary_large_image"/);
+    assert.match(home.body,/window\.SERVICE_DETAIL_PAGES=/);
+    assert.match(home.body,/script defer src="\/analytics\.js"/);
     assert.match(home.body,/hero-mobile-[a-f0-9]{12}\.mp4/);
     assert.match(home.body,/data-video-src-desktop="\/media\/hero-720p-[a-f0-9]{12}\.mp4"/);
     assert.doesNotMatch(home.body,/\ssrc="\/media\/hero-(?:mobile|720p)-/);
@@ -121,10 +155,37 @@ const stopChild=async child=>{
     assert.match(home.body,/<script defer src="\/lib\.js"><\/script><script defer src="\/site\.js"><\/script><script defer src="\/home\.js"><\/script>/);
     assert.match(home.body,/window\.loadTagManager=function/);
     assert.doesNotMatch(home.body,/<script[^>]+src="https:\/\/www\.googletagmanager\.com\/gtm\.js/);
-    for(const asset of ['/style.css','/site.js','/favicon.svg'])assert.equal((await request(port,asset)).status,200,`${asset} should remain publicly accessible`);
+    for(const asset of ['/style.css','/site.js','/analytics.js','/favicon.svg'])assert.equal((await request(port,asset)).status,200,`${asset} should remain publicly accessible`);
     const services=await request(port,'/services');
     assert.match(services.body,/"@type":"ItemList"/);assert.match(services.body,/"@type":"Service"/);
+    for(const service of serviceData.pages)assert.match(services.body,new RegExp(`<a href="/services/${service.slug}">${regexEscape(htmlEscape(service.name))}<\\/a>`),'service links should be present in no-script HTML');
+    const serviceIndexSchema=[...services.body.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(match=>JSON.parse(match[1])).find(item=>item['@type']==='ItemList');
+    assert.equal(serviceIndexSchema.itemListElement.length,serviceData.pages.length);
     assert.match(services.body,/<noscript><section class="wrap">[\s\S]*<h2>SEO &amp; SEM<\/h2>/);
+    for(const service of serviceData.pages){
+      const response=await request(port,`/services/${service.slug}`);
+      assert.equal(response.status,200,`${service.slug} should be publicly available`);
+      assert.match(response.body,new RegExp(`<title>${regexEscape(htmlEscape(service.title))}<\\/title>`));
+      assert.match(response.body,new RegExp(`<meta name="description" content="${regexEscape(xmlEscape(service.description))}">`));
+      assert.match(response.body,new RegExp(`<h1>${regexEscape(htmlEscape(service.name))}<\\/h1>`));
+      assert.match(response.body,new RegExp(regexEscape(htmlEscape(service.intro))));
+      assert.match(response.body,new RegExp(`<link rel="canonical" href="https:\\/\\/www\\.eaglebytes\\.in\\/services\\/${service.slug}">`));
+      assert.match(response.body,/"@type":"Service"/);
+      assert.match(response.body,/"@type":"BreadcrumbList"/);
+      const structuredData=[...response.body.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(match=>JSON.parse(match[1]));
+      const serviceSchema=structuredData.find(item=>item['@type']==='Service');
+      const breadcrumbSchema=structuredData.find(item=>item['@type']==='BreadcrumbList');
+      assert.equal(serviceSchema.name,service.name);
+      assert.equal(serviceSchema.url,`https://www.eaglebytes.in/services/${service.slug}`);
+      assert.equal(serviceSchema.provider['@id'],'https://www.eaglebytes.in/#organization');
+      assert.deepEqual(breadcrumbSchema.itemListElement.map(item=>item.name),['Home','Services',service.name]);
+      assert.match(sitemap.body,new RegExp(`<loc>https:\\/\\/www\\.eaglebytes\\.in\\/services\\/${service.slug}<\\/loc>`));
+    }
+    const unknownService=await request(port,'/services/unknown-service');
+    assert.equal(unknownService.status,404);
+    assert.equal(unknownService.headers['x-robots-tag'],'noindex,nofollow,noarchive');
+    const trappedContact=await postJson(port,'/api/contact',{website_confirm:'automated submission'});
+    assert.equal(trappedContact.status,400,'the hidden anti-spam field should be rejected before persistence');
     const demo=await request(port,'/demo/lazy-media-smoke/');
     assert.equal(demo.status,200);
     assert.match(demo.body,/data-eb-src="media\/clip\.mp4"/);
@@ -265,11 +326,14 @@ module.exports={Pool};
     assert.match(quotaRobots.headers['cache-control'],/max-age=300/);assert.match(quotaRobots.body,/^User-agent: \*/);
     const quotaHome=await request(port,'/');
     assert.ok(quotaHome.headers['content-security-policy'].split(';').some(directive=>directive.trim().startsWith('img-src ')&&directive.includes('https://www.googletagmanager.com')));
-    for(const asset of ['/style.css','/site.js','/favicon.svg'])assert.equal((await request(port,asset)).status,200,`${asset} should load while database initialization is pending`);
+    for(const asset of ['/style.css','/site.js','/analytics.js','/favicon.svg'])assert.equal((await request(port,asset)).status,200,`${asset} should load while database initialization is pending`);
+    const pendingService=await request(port,'/services/website-design-development');
+    assert.equal(pendingService.status,200,'service pages should remain static during database initialization');
     const quotaKey=await request(port,'/seo-test-key-12345.txt');
     assert.equal(quotaKey.status,200);assert.equal(quotaKey.body,'seo-test-key-12345');
     const pendingSitemap=await request(port,'/sitemap.xml');
     assert.equal(pendingSitemap.status,200);assert.doesNotMatch(pendingSitemap.body,/\/project\//);
+    assert.match(pendingSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/services\/website-design-development<\/loc>/);
     const pendingApi=await request(port,'/api/projects');
     assert.equal(pendingApi.status,503);assert.equal(pendingApi.headers['retry-after'],'30');
     const pendingProjects=JSON.parse(pendingApi.body);
@@ -296,6 +360,10 @@ module.exports={Pool};
     assert.equal(quotaProjects.status,503,'project reads should expose their fallback while Neon is unavailable');
     assert.equal(JSON.parse(quotaProjects.body).fallback,true);
     assert.ok(JSON.parse(quotaProjects.body).projects.length>0);
+    const unavailableEnquiry=await postJson(port,'/api/contact',{name:'Test User',email:'test@example.test',message:'Test enquiry',website_confirm:''});
+    assert.equal(unavailableEnquiry.status,503,'a contact form outage must not look like a saved enquiry');
+    assert.match(JSON.parse(unavailableEnquiry.body).error,/not saved/i);
+    assert.match(JSON.parse(unavailableEnquiry.body).error,/email link/i);
     const quotaAdminApi=await request(port,'/api/admin/projects');
     assert.equal(quotaAdminApi.status,401,'the admin API must remain authenticated while Neon is unavailable');
     const quotaSitemap=await request(port,'/sitemap.xml');

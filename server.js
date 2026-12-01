@@ -12,6 +12,10 @@ const SITE_URL='https://www.eaglebytes.in';
 const ROBOTS_TXT=fs.readFileSync(path.join(PUB,'robots.txt'),'utf8');
 const PUBLIC_PROJECT_FALLBACK=JSON.parse(fs.readFileSync(path.join(ROOT,'published-projects-fallback.json'),'utf8'));
 if(!Array.isArray(PUBLIC_PROJECT_FALLBACK))throw new Error('Published project fallback must be an array');
+const SERVICE_PAGE_DATA=JSON.parse(fs.readFileSync(path.join(ROOT,'service-pages.json'),'utf8'));
+if(SERVICE_PAGE_DATA.version!==1||!Array.isArray(SERVICE_PAGE_DATA.pages))throw new Error('Unsupported service-page data format');
+const SERVICE_PAGES=new Map(SERVICE_PAGE_DATA.pages.map(page=>[page.slug,page]));
+if(SERVICE_PAGES.size!==SERVICE_PAGE_DATA.pages.length)throw new Error('Duplicate service-page slug');
 fs.mkdirSync(UP,{recursive:true});
 const MEDIA_VARIANT_MANIFEST=path.join(PUB,'media','optimized','manifest.json');
 let optimizedMedia={};
@@ -186,8 +190,15 @@ R('POST','/api/subscribe/verify',async c=>{const u=need(c),d=await body(c.req),o
   const s=await q("select * from subs where order_id=? and user_id=? and status='pending'",oid,u.id);if(!s)throw bad('Order not found',404);
   await run("update subs set status='active',payment_id=?,ends_at=? where id=?",pid,await extend(u.id,PLANS[s.plan].days),s.id);send(c.res,200,{ok:true})});
 R('POST','/api/contact',async c=>{limit(c.req);const d=await body(c.req),s=x=>String(x??'').trim(),name=s(d.name).slice(0,120),email=s(d.email).slice(0,160),msg=s(d.message).slice(0,5000);
+  if(s(d.website_confirm))throw bad('Unable to process this request');
   if(!name)throw bad('Please enter your name');if(!/^\S+@\S+\.\S+$/.test(email))throw bad('Enter a valid email');if(!msg)throw bad('Please tell us about your project');
-  await run('insert into enquiries(name,email,phone,website,services,budget,timeline,message,created_at) values(?,?,?,?,?,?,?,?,?)',name,email,s(d.phone).slice(0,40),s(d.website).slice(0,200),(Array.isArray(d.services)?d.services:[]).slice(0,10).map(x=>s(x).slice(0,60)).join(', '),s(d.budget).slice(0,60),s(d.timeline).slice(0,60),msg,now());send(c.res,200,{ok:true})});
+  try{
+    await run('insert into enquiries(name,email,phone,website,services,budget,timeline,message,created_at) values(?,?,?,?,?,?,?,?,?)',name,email,s(d.phone).slice(0,40),s(d.website).slice(0,200),(Array.isArray(d.services)?d.services:[]).slice(0,10).map(x=>s(x).slice(0,60)).join(', '),s(d.budget).slice(0,60),s(d.timeline).slice(0,60),msg,now());
+  }catch(error){
+    console.error('Contact enquiry could not be stored:',error.code||error.name);
+    throw bad('Your enquiry was not saved. Please try again later or use the email link.',503)
+  }
+  send(c.res,200,{ok:true})});
 /* admin */
 R('GET','/api/admin/enquiries',async c=>{adm(c);send(c.res,200,{enquiries:await qa('select * from enquiries order by id desc')})});
 R('DELETE','/api/admin/enquiries/:id',async c=>{adm(c);await run('delete from enquiries where id=?',c.p.id);send(c.res,200,{ok:true})});
@@ -226,6 +237,9 @@ const PUBLIC_STATIC_PAGES=[
   {path:'/privacy-policy',file:'privacy-policy.html',changefreq:'yearly',priority:'0.3'},
   {path:'/terms-of-service',file:'terms-of-service.html',changefreq:'yearly',priority:'0.3'}
 ];
+PUBLIC_STATIC_PAGES.push(...[...SERVICE_PAGES.values()].map(page=>({
+  path:`/services/${page.slug}`,file:path.join('services',`${page.slug}.html`),changefreq:'monthly',priority:'0.8'
+})));
 let lastKnownPublishedProjectPaths=[];
 const PRIVATE_PAGE_PATHS=new Set(['/admin','/account','/login','/register']);
 const xmlEscape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
@@ -242,13 +256,24 @@ function seoInject(html,pathname,metadata){
   const description=metadata?.description||(descriptionMatch?descriptionMatch[1]:'');
   if(metadata?.title)html=html.replace(/<title[^>]*>.*?<\/title>/i,`<title>${xmlEscape(metadata.title)}</title>`);
   if(metadata?.description)html=html.replace(/<meta\s+name=["']description["'][^>]*>/i,`<meta name="description" content="${xmlEscape(metadata.description)}">`);
-  const og=`<meta property="og:locale" content="en_IN"><meta property="og:site_name" content="Eaglebytes"><meta property="og:type" content="${canonicalPath==='/'?'website':'article'}"><meta property="og:url" content="${canonicalUrl}">${title?`<meta property="og:title" content="${xmlEscape(title)}">`:''}${description?`<meta property="og:description" content="${xmlEscape(description)}">`:''}<meta name="twitter:card" content="summary_large_image">`;
-  const organization={"@context":"https://schema.org","@type":"Organization","name":"Eaglebytes","url":SITE_URL+"/","logo":SITE_URL+"/favicon.svg","contactPoint":{"@type":"ContactPoint","telephone":"+91-89101-56533","contactType":"customer service","areaServed":"IN"},"address":{"@type":"PostalAddress","addressLocality":"Kolkata","addressRegion":"West Bengal","addressCountry":"IN"}};
-  const website={"@context":"https://schema.org","@type":"WebSite","name":"Eaglebytes","url":SITE_URL+"/","publisher":{"@type":"Organization","name":"Eaglebytes"}};
-  const pageSchema={"@context":"https://schema.org","@type":"WebPage","name":title,"description":description,"url":canonicalUrl,"isPartOf":{"@type":"WebSite","url":SITE_URL+"/"}};
+  const imageUrl=SITE_URL+'/media/hero-poster-4d6250b3bf44.webp';
+  const og=`<meta property="og:locale" content="en_IN"><meta property="og:site_name" content="Eaglebytes"><meta property="og:type" content="${canonicalPath.startsWith('/project/')?'article':'website'}"><meta property="og:url" content="${canonicalUrl}">${title?`<meta property="og:title" content="${xmlEscape(title)}"><meta name="twitter:title" content="${xmlEscape(title)}">`:''}${description?`<meta property="og:description" content="${xmlEscape(description)}"><meta name="twitter:description" content="${xmlEscape(description)}">`:''}<meta property="og:image" content="${imageUrl}"><meta property="og:image:alt" content="Eaglebytes web design and development studio"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${imageUrl}">`;
+  const organizationId=SITE_URL+'/#organization',websiteId=SITE_URL+'/#website',pageId=canonicalUrl+'#webpage';
+  const organization={"@context":"https://schema.org","@type":"Organization","@id":organizationId,"name":"Eaglebytes","url":SITE_URL+"/","logo":{"@type":"ImageObject","url":SITE_URL+"/favicon.svg"},"sameAs":["https://www.instagram.com/eaglebytes/","https://www.linkedin.com/company/eaglebytes/","https://www.facebook.com/eaglebytes/"],"areaServed":[{"@type":"City","name":"Kolkata"},{"@type":"AdministrativeArea","name":"West Bengal"},{"@type":"Country","name":"India"}],"contactPoint":{"@type":"ContactPoint","telephone":"+91-89101-56533","email":"hello@eaglebytes.in","contactType":"customer service","areaServed":"IN"}};
+  const website={"@context":"https://schema.org","@type":"WebSite","@id":websiteId,"name":"Eaglebytes","url":SITE_URL+"/","publisher":{"@id":organizationId},"inLanguage":"en-IN"};
+  const pageSchema={"@context":"https://schema.org","@type":"WebPage","@id":pageId,"name":title,"description":description,"url":canonicalUrl,"inLanguage":"en-IN","isPartOf":{"@id":websiteId},"about":{"@id":organizationId}};
   if(metadata?.category)pageSchema.about={"@type":"CreativeWork","name":title,"genre":metadata.category};
-  const services=canonicalPath==='/services'?{"@context":"https://schema.org","@type":"ItemList","itemListElement":["Website Design & Development","CRM Development","Order Booking App","AI Agents","Automation","Digital Marketing","SEO & SEM"].map((name,index)=>({"@type":"ListItem","position":index+1,"item":{"@type":"Service","name":name,"provider":{"@type":"Organization","name":"Eaglebytes","url":SITE_URL+"/"}}}))}:null;
-  const structuredData=privatePage||isDemo?'':`<script type="application/ld+json">${JSON.stringify(organization)}</script><script type="application/ld+json">${JSON.stringify(website)}</script><script type="application/ld+json">${JSON.stringify(pageSchema)}</script>${services?`<script type="application/ld+json">${JSON.stringify(services)}</script>`:''}`;
+  const servicePage=metadata?.service;
+  const services=canonicalPath==='/services'?{"@context":"https://schema.org","@type":"ItemList","itemListElement":[...SERVICE_PAGES.values()].map((service,index)=>({"@type":"ListItem","position":index+1,"item":{"@type":"Service","name":service.name,"url":SITE_URL+`/services/${service.slug}`,"provider":{"@id":organizationId}}}))}:null;
+  const serviceSchema=servicePage?{"@context":"https://schema.org","@type":"Service","@id":canonicalUrl+"#service","name":servicePage.name,"serviceType":servicePage.name,"description":servicePage.description,"url":canonicalUrl,"provider":{"@id":organizationId},"areaServed":[{"@type":"City","name":"Kolkata"},{"@type":"Country","name":"India"}]}:null;
+  const pageNames={'/':'Home','/about':'About','/services':'Services','/solutions':'Solutions','/portfolio':'Portfolio','/pricing':'Pricing','/privacy-policy':'Privacy Policy','/terms-of-service':'Terms of Service'};
+  let breadcrumbName=metadata?.breadcrumbName||pageNames[canonicalPath]||title;
+  let breadcrumbItems=[{name:'Home',url:SITE_URL+'/'}];
+  if(canonicalPath.startsWith('/services/'))breadcrumbItems.push({name:'Services',url:SITE_URL+'/services'});
+  else if(canonicalPath.startsWith('/project/'))breadcrumbItems.push({name:'Portfolio',url:SITE_URL+'/portfolio'});
+  if(canonicalPath!=='/')breadcrumbItems.push({name:breadcrumbName,url:canonicalUrl});
+  const breadcrumbs=canonicalPath==='/'?null:{"@context":"https://schema.org","@type":"BreadcrumbList","@id":canonicalUrl+"#breadcrumb","itemListElement":breadcrumbItems.map((item,index)=>({"@type":"ListItem","position":index+1,"name":item.name,"item":item.url}))};
+  const structuredData=privatePage||isDemo?'':[organization,website,pageSchema,...(breadcrumbs?[breadcrumbs]:[]),...(services?[services]:[]),...(serviceSchema?[serviceSchema]:[])].map(value=>`<script type="application/ld+json">${JSON.stringify(value).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026')}</script>`).join('');
   const tags=`${canonical}\n${robots}\n${og}\n${structuredData}`;
   const headEnd=html.search(/<\/head\s*>/i);
   return headEnd>=0?html.slice(0,headEnd)+tags+html.slice(headEnd):tags+html;
@@ -306,8 +331,10 @@ function file(req,res,fp,cache,metadata,status=200){fs.stat(fp,(e,st)=>{if(e||!s
     html=seoInject(html,new URL(req.url,'http://x').pathname,metadata);
     if(!fp.includes(path.sep+'demo'+path.sep)){
       const head=html.search(/<\/head\s*>/i);
-      const gtmHead=`<script>window.GTM_ID=${JSON.stringify(GTM_ID)};window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){window.dataLayer.push(arguments)};window.gtag("consent","default",{analytics_storage:"denied",ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied"});window.gtag("js",new Date());window.loadTagManager=function(){if(window.__gtmStarted)return;window.__gtmStarted=true;window.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});var s=document.createElement("script");s.async=true;s.src="https://www.googletagmanager.com/gtm.js?id="+encodeURIComponent(window.GTM_ID);document.head.appendChild(s)};</script>`;
-      html=(head>=0?html.slice(0,head)+gtmHead+html.slice(head):gtmHead+html);
+      const serviceLinks=JSON.stringify([...SERVICE_PAGES.values()].map(({slug,name})=>({slug,name}))).replace(/</g,'\\u003c');
+      const gtmHead=`<script>window.GTM_ID=${JSON.stringify(GTM_ID)};window.SERVICE_DETAIL_PAGES=${serviceLinks};window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){window.dataLayer.push(arguments)};window.gtag("consent","default",{analytics_storage:"denied",ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied"});window.gtag("js",new Date());window.loadTagManager=function(){if(window.__gtmStarted)return;window.__gtmStarted=true;window.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});var s=document.createElement("script");s.async=true;s.src="https://www.googletagmanager.com/gtm.js?id="+encodeURIComponent(window.GTM_ID);document.head.appendChild(s)};</script>`;
+      const analyticsLoader='<script defer src="/analytics.js"></script>';
+      html=(head>=0?html.slice(0,head)+gtmHead+analyticsLoader+html.slice(head):gtmHead+analyticsLoader+html);
     }
     const body=html.search(/<\/body\s*>/i),end=html.search(/<\/html\s*>/i);
     const at=body>=0?body:end>=0?end:html.length,output=Buffer.concat([Buffer.from(html.slice(0,at)),guard,Buffer.from(html.slice(at))]);
@@ -400,13 +427,19 @@ const server=http.createServer(async(req,res)=>{try{
     if(isDemoAsset){res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*')}
     const PAGES={'/':'index.html','/about':'about.html','/services':'services.html','/solutions':'solutions.html','/privacy-policy':'privacy-policy.html','/terms-of-service':'terms-of-service.html','/portfolio':'portfolio.html','/pricing':'pricing.html','/login':'login.html','/register':'register.html','/account':'account.html','/admin':'admin.html'};
     if(PRIVATE_PAGE_PATHS.has(pn)){res.setHeader('X-Robots-Tag','noindex,nofollow,noarchive');res.setHeader('Cache-Control','no-store')}
+    const serviceMatch=/^\/services\/([a-z0-9-]+)$/.exec(pn);
     const projectMatch=/^\/project\/([\w-]+)$/.exec(pn);let metadata;
+    if(serviceMatch){
+      const service=SERVICE_PAGES.get(serviceMatch[1]);
+      if(!service)return notFound(req,res);
+      metadata={title:service.title,description:service.description,breadcrumbName:service.name,service};
+    }
     if(projectMatch){
       const project=await q('select title,category,summary,description from projects where slug=? and published=1',projectMatch[1]);
       if(!project)return notFound(req,res);
-      metadata={title:`${project.title} – Eaglebytes`,description:String(project.summary||project.description||'').replace(/\s+/g,' ').slice(0,300),category:project.category,dynamic:true}
+      metadata={title:`${project.title} – Eaglebytes`,description:String(project.summary||project.description||'').replace(/\s+/g,' ').slice(0,300),category:project.category,breadcrumbName:project.title,dynamic:true}
     }
-    let rel=PAGES[pn]||(/^\/project\/[\w-]+$/.test(pn)?'project.html':pn.slice(1));if(isDemoAsset&&pn.endsWith('/'))rel+='index.html';const fp=path.join(PUB,rel);
+    let rel=serviceMatch?path.join('services',`${serviceMatch[1]}.html`):PAGES[pn]||(/^\/project\/[\w-]+$/.test(pn)?'project.html':pn.slice(1));if(isDemoAsset&&pn.endsWith('/'))rel+='index.html';const fp=path.join(PUB,rel);
     if(!fp.startsWith(PUB+path.sep))return notFound(req,res);
     return file(req,res,fp,PRIVATE_PAGE_PATHS.has(pn)?'no-store':'no-cache',metadata)}
   if(req.method!=='GET'&&req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)throw bad('Bad origin',403);

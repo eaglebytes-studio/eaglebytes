@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
     "test:seo": "node scripts/seo-smoke-test.js",
+    "generate:service-pages": "node scripts/generate-service-pages.js",
     "optimize:media": "node scripts/optimize-media.js",
     "prepare:demo-media": "node scripts/prepare-demo-media.js",
     "export:public-fallback": "node scripts/export-public-project-fallback.js",
