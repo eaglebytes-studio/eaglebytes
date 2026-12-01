@@ -1,6 +1,6 @@
 # Lead-generation implementation report
 
-**Status:** Local implementation complete; not deployed or production-verified
+**Status:** Deployed to Render in commit `7287382`; no production lead was submitted
 **Date:** 1 December 2026
 
 ## Current funnel
@@ -19,7 +19,7 @@
 
 ## Verification
 
-`npm run test:seo` passed. Tests verify the analytics helper is blocked before consent and after withdrawal, rejects unapproved event names, sends only the event label, rejects the honeypot, and returns an explicit failure when simulated Neon writes fail.
+`npm run test:seo` passed before deployment. Tests verify the analytics helper is blocked before consent and after withdrawal, rejects unapproved event names, sends only the event label, rejects the honeypot, and returns an explicit failure when simulated Neon writes fail. No production enquiry was submitted; production lead persistence and GTM/GA4 event receipt remain unverified.
 
 This does not verify Render production persistence, actual email delivery, GTM container triggers or GA4 receipt. No real lead was submitted to production.
 

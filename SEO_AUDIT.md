@@ -2,9 +2,11 @@
 
 ## Latest implementation status (1 December 2026)
 
-The local worktree now generates 13 static service detail pages from `service-pages.json`. Each has a canonical, unique title/description, service-specific copy and FAQs; the server adds Open Graph/Twitter metadata, Organization/WebSite/WebPage, BreadcrumbList and Service JSON-LD, and sitemap entries. `/services` links to every page in its no-script HTML and client-rendered directory. These changes have passed the local SEO/outage smoke suite but have not been deployed or tested on production.
+The release was deployed to Render as commit `7287382` on 1 December 2026. Production checks returned HTTP 200 for the homepage, robots.txt, sitemap, all 13 static service detail pages and required public assets. The sitemap contains 13/13 service URLs. `/services` renders all 13 specialist links. `/admin`, `/account`, `/login` and `/register` returned noindex/no-store; unauthenticated `/api/admin/projects` returned 401 with noindex/no-store.
 
-The last user-reported webmaster evidence said Google Live URL inspection passed while Bing still reported a robots.txt block. No new Google/Bing Live inspection was performed in this phase. A successful local endpoint or simulated crawler user-agent does not prove a verified search-engine crawler can fetch the production site.
+The 13 pages are generated from `service-pages.json`. Each has a canonical, unique title/description, service-specific copy and FAQs; the server adds Open Graph/Twitter metadata, Organization/WebSite/WebPage, BreadcrumbList and Service JSON-LD, and sitemap entries. The local SEO/outage smoke suite passed before deployment.
+
+The last user-reported webmaster evidence said Google Live URL inspection passed while Bing still reported a robots.txt block. No new Google/Bing Live inspection was performed after deployment. A successful production HTTP request or simulated crawler user-agent does not prove a verified search-engine crawler can fetch the production site.
 
 The implementation adds only non-identifying analytics event names after optional analytics consent and discloses them in the privacy policy. The GTM container’s configured triggers and actual GA4 receipt are not verified. Robots rules, DNS, CDN/security settings, and IndexNow configuration were not changed.
 

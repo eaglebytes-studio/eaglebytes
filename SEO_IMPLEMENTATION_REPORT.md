@@ -1,6 +1,6 @@
 # SEO implementation report
 
-**Status:** Implemented locally; not deployed or production-verified
+**Status:** Deployed to Render; production HTTP verification completed
 **Date:** 1 December 2026
 **Scope:** Technical SEO, service content, structured data, consent-gated measurement and regression coverage. No redesign, DNS/security change, paid service or database migration.
 
@@ -18,17 +18,19 @@
 
 ## Validation
 
-Local commands:
+Local commands before deployment:
 
 - `npm run generate:service-pages` — passed; generated 13 pages.
 - `npm run test:seo` — passed. Coverage includes each service response, canonical/title/description, structured data, sitemap entry, crawlable service links, HTML escaping, consent gating, event payloads, honeypot rejection, database-outage contact behavior, existing robots/sitemap/security, caching and media checks.
 - Node syntax checks — passed for `server.js`, `public/site.js`, `public/home.js`, `public/analytics.js`, `scripts/generate-service-pages.js` and `scripts/seo-smoke-test.js`.
 
-These are local application tests only. They do not prove that the live site is reachable to Google or Bing, that the GTM container has triggers for the new event names, or that GA4 receives them.
+These are local application tests. They do not prove that the live site is reachable to Google or Bing, that the GTM container has triggers for the new event names, or that GA4 receives them.
 
 ## Production and crawl status
 
-No deploy was performed in this phase. Production responses and Render/Cloudflare logs were not checked. Prior user-provided reports said Google Live URL inspection passed and Bing Live URL inspection still reported a robots.txt block; that Bing issue remains unresolved until Bing's own Live URL Inspection succeeds. A simulated crawler user-agent is not evidence of a verified crawler.
+Render deployed commit `7287382` from `deploy/render-neon-r2`; the Render dashboard showed it Live. Production checks on 1 December 2026 returned HTTP 200 for `/`, `/robots.txt`, `/sitemap.xml`, all 13 service URLs, `site.css`, `site.js`, `analytics.js`, `favicon.svg` and the social-preview image. Every service page returned its expected canonical and title, and the sitemap contained all 13 service URLs. `/admin`, `/account`, `/login` and `/register` returned `noindex,nofollow,noarchive` and `no-store`; unauthenticated `/api/admin/projects` returned 401 with the same protections. The apex `robots.txt` URL redirected with HTTP 301 to the canonical `www` host.
+
+One initial browser request during the rollout returned Render 502 while the deployment was still in progress; the subsequent browser reload returned HTTP 200 and rendered all specialist links. This was transient during rollout; no broader cause is inferred. Prior user-provided reports said Google Live URL inspection passed and Bing Live URL inspection still reported a robots.txt block. The Bing issue remains unresolved until Bing's own Live URL Inspection succeeds. A simulated crawler user-agent is not evidence of a verified crawler.
 
 Before calling this complete in production:
 

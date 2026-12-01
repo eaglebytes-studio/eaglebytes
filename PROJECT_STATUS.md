@@ -2,7 +2,7 @@
 
 ## Current implementation phase — 1 December 2026
 
-The SEO/content and lead-generation work below is implemented in the local worktree and has **not been deployed or verified against production in this phase**.
+The SEO/content and lead-generation release was deployed to Render as commit `7287382` on 1 December 2026. Production HTTP checks passed for the homepage, robots.txt, sitemap, all 13 service pages and public assets. Private-page noindex/no-store headers and unauthenticated admin API protection also passed.
 
 - Added 13 static service pages with distinct titles/descriptions, visible scoped content, FAQs, canonical URLs, Service/Breadcrumb structured data, sitemap entries and links from `/services`.
 - Strengthened shared Organization/WebSite/WebPage metadata and social preview tags without inventing a street address, reviews, credentials or outcomes.
@@ -11,7 +11,7 @@ The SEO/content and lead-generation work below is implemented in the local workt
 - Updated privacy disclosure and provided keyword mapping, content calendar, SEO implementation, SEM-readiness, lead-generation and deployment documents. Calendar and campaign plans are proposals, not published content or active ads.
 - `npm run generate:service-pages` and `npm run test:seo` pass locally. Tests include all service routes/metadata/schema/sitemap links, consent gating, anti-spam behavior, database-outage contact handling and the existing SEO/media regressions.
 
-**Still blocked or unverified:** Neon quota must be resolved before safely adding CRM fields, source attribution, durable deduplication or database-backed blog publishing. No schema migration was run. No Ads campaign/spend, paid service, GTM publish, DNS change or production deployment was made. Google and Bing Live URL Inspection must be run manually after deployment; earlier reported Bing robots blocking remains unresolved, and simulated user-agent tests are not proof of crawler access.
+**Still blocked or unverified:** Neon quota must be resolved before safely adding CRM fields, source attribution, durable deduplication or database-backed blog publishing. No schema migration was run. No Ads campaign/spend, paid service, GTM publish or DNS change was made. Google and Bing Live URL Inspection must be run manually; earlier reported Bing robots blocking remains unresolved, and simulated user-agent tests are not proof of crawler access.
 
 See [SEO_IMPLEMENTATION_REPORT.md](./SEO_IMPLEMENTATION_REPORT.md), [KEYWORD_MAPPING.md](./KEYWORD_MAPPING.md), [CONTENT_CALENDAR.md](./CONTENT_CALENDAR.md), [SEM_CAMPAIGN_PLAN.md](./SEM_CAMPAIGN_PLAN.md), [LEAD_GENERATION_REPORT.md](./LEAD_GENERATION_REPORT.md) and [DEPLOYMENT_CHECKLIST.md](./DEPLOYMENT_CHECKLIST.md).
 

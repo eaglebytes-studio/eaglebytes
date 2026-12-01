@@ -1,6 +1,6 @@
 # Deployment and verification checklist
 
-**Current release state:** Local worktree only. No Render deployment has been performed for these changes.
+**Current release state:** Render commit `7287382` is Live. Core production HTTP checks passed on 1 December 2026; Google/Bing Live URL inspection and GTM/GA4 receipt remain manual follow-ups.
 
 ## Before deployment
 
@@ -20,6 +20,8 @@
 - [ ] Observe Render build and startup logs for service data, static route or database errors. A Neon outage must not prevent static pages from serving.
 
 ## Production HTTP checks
+
+The following checks passed after deployment: homepage 200 and canonical, robots.txt 200 plain text, sitemap 200 XML with all 13 service URLs, all 13 service pages 200 with expected canonicals/titles, required public assets 200, private-page noindex/no-store headers, and unauthenticated admin API 401. The apex robots URL redirected 301 to `www`.
 
 - [ ] `https://www.eaglebytes.in/` returns 200 with canonical `https://www.eaglebytes.in/`.
 - [ ] `https://eaglebytes.in/` redirects to the canonical `www` host with path/query preserved.
