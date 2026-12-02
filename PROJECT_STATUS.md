@@ -1,6 +1,16 @@
 # EagleBytes project status
 
-## Current implementation phase — 1 December 2026
+## Current implementation phase — 2 December 2026
+
+The latest user-reported Bing Webmaster Tools Live URL Inspection confirms the production homepage is indexable and no longer reports the previous robots.txt restriction. The pre-release production crawl returned HTTP 200 for all 39 listed URLs. It found an outdated 167-character homepage description, six demo pages missing descriptions, short or overlong demo descriptions, and short project/service descriptions. This metadata-only release replaces the homepage title/description with the approved copy, adds or refines unique page descriptions, and keeps rendered Open Graph, Twitter and WebPage descriptions synchronized. Canonical URLs and robots.txt, sitemap, IndexNow, DNS and Cloudflare configuration are preserved. No paid services, hosting upgrades or configuration changes are involved.
+
+The homepage production metadata before this change was:
+
+- Title: `Eaglebytes – Web design and development studio`
+- Description: `Eaglebytes is a Kolkata website development and digital studio building custom websites, CRM software, AI automation and digital marketing for businesses across India.` (167 characters)
+- Exactly one description tag was present. The mismatch with the approved title/description was the remaining reported SEO/GEO issue.
+
+**Validation for this release:** `npm run generate:service-pages` and `npm run test:seo` passed. The smoke test checks unique descriptions and Open Graph/Twitter/WebPage synchronization across all 39 sitemap-page fixtures (including all services, demos and published-project examples), plus a dynamic project case. The static source audit passed, and `git diff --check` passed with line-ending warnings only. The pre-release production crawl returned HTTP 200 for all 39 sitemap URLs; the homepage metadata recorded above is the production baseline before this release.
 
 The SEO/content and lead-generation release was deployed to Render as commit `7287382` on 1 December 2026. Production HTTP checks passed for the homepage, robots.txt, sitemap, all 13 service pages and public assets. Private-page noindex/no-store headers and unauthenticated admin API protection also passed.
 
@@ -11,7 +21,7 @@ The SEO/content and lead-generation release was deployed to Render as commit `72
 - Updated privacy disclosure and provided keyword mapping, content calendar, SEO implementation, SEM-readiness, lead-generation and deployment documents. Calendar and campaign plans are proposals, not published content or active ads.
 - `npm run generate:service-pages` and `npm run test:seo` pass locally. Tests include all service routes/metadata/schema/sitemap links, consent gating, anti-spam behavior, database-outage contact handling and the existing SEO/media regressions.
 
-**Still blocked or unverified:** Neon quota must be resolved before safely adding CRM fields, source attribution, durable deduplication or database-backed blog publishing. No schema migration was run. No Ads campaign/spend, paid service, GTM publish or DNS change was made. Google and Bing Live URL Inspection must be run manually; earlier reported Bing robots blocking remains unresolved, and simulated user-agent tests are not proof of crawler access.
+**Still blocked or unverified:** Neon quota must be resolved before safely adding CRM fields, source attribution, durable deduplication or database-backed blog publishing. No schema migration was run. No Ads campaign/spend, paid service, GTM publish or DNS change was made. Google Live URL Inspection remains unverified. Bing inspection confirmation above is user-reported; simulated user-agent tests are not proof of crawler access.
 
 See [SEO_IMPLEMENTATION_REPORT.md](./SEO_IMPLEMENTATION_REPORT.md), [KEYWORD_MAPPING.md](./KEYWORD_MAPPING.md), [CONTENT_CALENDAR.md](./CONTENT_CALENDAR.md), [SEM_CAMPAIGN_PLAN.md](./SEM_CAMPAIGN_PLAN.md), [LEAD_GENERATION_REPORT.md](./LEAD_GENERATION_REPORT.md) and [DEPLOYMENT_CHECKLIST.md](./DEPLOYMENT_CHECKLIST.md).
 
@@ -25,7 +35,7 @@ The application is a Node.js HTTP server with static HTML/CSS/JavaScript, Neon P
 
 ## SEO and performance implementation
 
-- robots.txt rules allow public pages and assets; admin, account, login and registration retain noindex/no-store protection. Production Google/Bing Live URL access is not established by user-agent simulations, and the latest user-reported Bing inspection still showed a robots block.
+- robots.txt rules allow public pages and assets; admin, account, login and registration retain noindex/no-store protection. The latest user-reported Bing Live URL Inspection confirms homepage indexability and no longer reports a robots block.
 - `/robots.txt` and `/sitemap.xml` are served by the Node server. HTTPS `www.eaglebytes.in` is canonical, and sitemap generation includes static pages and published project URLs when the database is available.
 - Public pages and project pages retain titles, descriptions, Open Graph metadata, canonical URLs and JSON-LD. This local phase adds specialist service-page metadata. Optional IndexNow support uses the `INDEXNOW_KEY` environment variable.
 - Portfolio video sources are deferred; WebP posters load first; responsive hashed variants initialize on viewport proximity/interaction. Reduced-motion/data-saving and one-active-video behavior are supported.

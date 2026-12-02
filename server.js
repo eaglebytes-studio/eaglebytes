@@ -251,9 +251,10 @@ function seoInject(html,pathname,metadata){
   const canonical=canonicalPath==='/404'?'':`<link rel="canonical" href="${canonicalUrl}">`;
   const robots=privatePage?'<meta name="robots" content="noindex,nofollow,noarchive">':'<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">';
   const titleMatch=html.match(/<title[^>]*>(.*?)<\/title>/i);
-  const descriptionMatch=html.match(/<meta\s+name=["']description["']\s+content=["']([^"']*)["']/i);
-  const title=metadata?.title|| (titleMatch?titleMatch[1].replace(/<[^>]+>/g,''):'');
-  const description=metadata?.description||(descriptionMatch?descriptionMatch[1]:'');
+  const descriptionMatch=html.match(/<meta\s+name=(["'])description\1\s+content=(["'])(.*?)\2/i);
+  const decodeHtml=value=>String(value).replace(/&(?:amp|lt|gt|quot|apos|#39);/gi,entity=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'",'&#39;':"'"}[entity.toLowerCase()]));
+  const title=metadata?.title|| (titleMatch?decodeHtml(titleMatch[1].replace(/<[^>]+>/g,'')):'');
+  const description=metadata?.description||(descriptionMatch?decodeHtml(descriptionMatch[3]):'');
   if(metadata?.title)html=html.replace(/<title[^>]*>.*?<\/title>/i,`<title>${xmlEscape(metadata.title)}</title>`);
   if(metadata?.description)html=html.replace(/<meta\s+name=["']description["'][^>]*>/i,`<meta name="description" content="${xmlEscape(metadata.description)}">`);
   const imageUrl=SITE_URL+'/media/hero-poster-4d6250b3bf44.webp';
@@ -437,7 +438,10 @@ const server=http.createServer(async(req,res)=>{try{
     if(projectMatch){
       const project=await q('select title,category,summary,description from projects where slug=? and published=1',projectMatch[1]);
       if(!project)return notFound(req,res);
-      metadata={title:`${project.title} – Eaglebytes`,description:String(project.summary||project.description||'').replace(/\s+/g,' ').slice(0,300),category:project.category,breadcrumbName:project.title,dynamic:true}
+      let description=String(project.summary||project.description||`${project.title} project by Eaglebytes.`).replace(/\s+/g,' ').trim();
+      if(description.length<140)description+=' Explore website design, features and creative direction in this Eaglebytes portfolio project.';
+      if(description.length>160){const clipped=description.slice(0,157);description=`${clipped.slice(0,clipped.lastIndexOf(' '))}...`}
+      metadata={title:`${project.title} – Eaglebytes`,description,category:project.category,breadcrumbName:project.title,dynamic:true}
     }
     let rel=serviceMatch?path.join('services',`${serviceMatch[1]}.html`):PAGES[pn]||(/^\/project\/[\w-]+$/.test(pn)?'project.html':pn.slice(1));if(isDemoAsset&&pn.endsWith('/'))rel+='index.html';const fp=path.join(PUB,rel);
     if(!fp.startsWith(PUB+path.sep))return notFound(req,res);

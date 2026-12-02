@@ -66,6 +66,33 @@ const stopChild=async child=>{
   const htmlEscape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const xmlEscape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
   const regexEscape=value=>String(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const decodeHtml=value=>value.replace(/&apos;|&#39;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+  const indexedDescriptions=new Map();
+  const readSingleMetaContent=(html,pattern,label)=>{
+    const matches=[...html.matchAll(pattern)];
+    assert.equal(matches.length,1,`${label} should appear exactly once`);
+    return decodeHtml(matches[0][2]);
+  };
+  const assertPublicPageMetadata=(pathname,html,hasWebPageSchema=true)=>{
+    const titleMatch=html.match(/<title[^>]*>(.*?)<\/title>/i);
+    assert.ok(titleMatch,`${pathname} should have a title`);
+    const title=decodeHtml(titleMatch[1].replace(/<[^>]+>/g,''));
+    const description=readSingleMetaContent(html,/<meta\b(?=[^>]*\bname=(?:"description"|'description'))[^>]*\bcontent=(["'])(.*?)\1[^>]*>/gi,`${pathname} meta description`);
+    assert.ok(description.trim(),`${pathname} meta description should not be empty`);
+    assert.equal(indexedDescriptions.has(description),false,`${pathname} description should be unique`);
+    indexedDescriptions.set(description,pathname);
+    assert.equal(readSingleMetaContent(html,/<meta\b(?=[^>]*\bproperty=(?:"og:title"|'og:title'))[^>]*\bcontent=(["'])(.*?)\1[^>]*>/gi,`${pathname} Open Graph title`),title);
+    assert.equal(readSingleMetaContent(html,/<meta\b(?=[^>]*\bname=(?:"twitter:title"|'twitter:title'))[^>]*\bcontent=(["'])(.*?)\1[^>]*>/gi,`${pathname} Twitter title`),title);
+    assert.equal(readSingleMetaContent(html,/<meta\b(?=[^>]*\bproperty=(?:"og:description"|'og:description'))[^>]*\bcontent=(["'])(.*?)\1[^>]*>/gi,`${pathname} Open Graph description`),description);
+    assert.equal(readSingleMetaContent(html,/<meta\b(?=[^>]*\bname=(?:"twitter:description"|'twitter:description'))[^>]*\bcontent=(["'])(.*?)\1[^>]*>/gi,`${pathname} Twitter description`),description);
+    if(hasWebPageSchema){
+      const schemas=[...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(match=>JSON.parse(match[1]));
+      assert.equal(schemas.filter(schema=>schema['@type']==='WebPage').length,1,`${pathname} should have one WebPage schema`);
+      assert.equal(schemas.find(schema=>schema['@type']==='WebPage').name,title);
+      assert.equal(schemas.find(schema=>schema['@type']==='WebPage').description,description);
+    }
+    return description;
+  };
   const analyticsCalls=[];
   const analyticsWindow={gtag:(...args)=>analyticsCalls.push(args)};
   vm.runInNewContext(fs.readFileSync(path.join(root,'public','analytics.js'),'utf8'),{window:analyticsWindow});
@@ -85,6 +112,13 @@ const stopChild=async child=>{
   fs.mkdirSync(demoTestDir,{recursive:true});
   fs.writeFileSync(path.join(demoTestDir,'index.html'),'<!doctype html><html><head><title>Demo video test</title></head><body><video src="media/clip.mp4" autoplay muted preload="auto"></video></body></html>');
   for(const slug of ['kolibri-studio','pardus-studio'])fs.cpSync(path.join(root,'public','demo',slug),path.join(temp,'public','demo',slug),{recursive:true});
+  for(const entry of fs.readdirSync(path.join(root,'public','demo'),{withFileTypes:true})){
+    const source=path.join(root,'public','demo',entry.name,'index.html');
+    if(!entry.isDirectory()||!fs.existsSync(source))continue;
+    const destination=path.join(temp,'public','demo',entry.name);
+    fs.mkdirSync(destination,{recursive:true});
+    fs.copyFileSync(source,path.join(destination,'index.html'));
+  }
   fs.cpSync(path.join(root,'public','demo','media-posters'),path.join(temp,'public','demo','media-posters'),{recursive:true});
   fs.copyFileSync(path.join(root,'server.js'),path.join(temp,'server.js'));
   fs.copyFileSync(path.join(root,'published-projects-fallback.json'),path.join(temp,'published-projects-fallback.json'));
@@ -134,6 +168,13 @@ const stopChild=async child=>{
 
     const home=await request(port,'/');
     assert.equal(home.status,200);assert.match(home.body,/<link rel="canonical" href="https:\/\/www\.eaglebytes\.in\/">/);
+    assert.equal(home.body.match(/<title>Website &amp; Software Development in Kolkata \| Eaglebytes<\/title>/)?.length,1);
+    assert.equal(assertPublicPageMetadata('/',home.body),'Eaglebytes is a Kolkata web design and software development company offering custom websites, CRM, AI automation, SEO and digital marketing across India.');
+    for(const route of ['/about','/solutions','/portfolio','/pricing','/privacy-policy','/terms-of-service']){
+      const response=await request(port,route);
+      assert.equal(response.status,200,`${route} should be publicly available`);
+      assertPublicPageMetadata(route,response.body);
+    }
     const csp=Object.fromEntries(home.headers['content-security-policy'].split(';').map(directive=>{const[name,...sources]=directive.trim().split(/\s+/);return[name,sources]}));
     assert.ok(csp['img-src'].includes('https://www.googletagmanager.com'),'img-src should allow GTM tracking images');
     assert.ok(csp['script-src'].includes('https://www.googletagmanager.com'),'script-src should allow GTM');
@@ -157,6 +198,7 @@ const stopChild=async child=>{
     assert.doesNotMatch(home.body,/<script[^>]+src="https:\/\/www\.googletagmanager\.com\/gtm\.js/);
     for(const asset of ['/style.css','/site.js','/analytics.js','/favicon.svg'])assert.equal((await request(port,asset)).status,200,`${asset} should remain publicly accessible`);
     const services=await request(port,'/services');
+    assertPublicPageMetadata('/services',services.body);
     assert.match(services.body,/"@type":"ItemList"/);assert.match(services.body,/"@type":"Service"/);
     for(const service of serviceData.pages)assert.match(services.body,new RegExp(`<a href="/services/${service.slug}">${regexEscape(htmlEscape(service.name))}<\\/a>`),'service links should be present in no-script HTML');
     const serviceIndexSchema=[...services.body.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(match=>JSON.parse(match[1])).find(item=>item['@type']==='ItemList');
@@ -165,6 +207,7 @@ const stopChild=async child=>{
     for(const service of serviceData.pages){
       const response=await request(port,`/services/${service.slug}`);
       assert.equal(response.status,200,`${service.slug} should be publicly available`);
+      assertPublicPageMetadata(`/services/${service.slug}`,response.body);
       assert.match(response.body,new RegExp(`<title>${regexEscape(htmlEscape(service.title))}<\\/title>`));
       assert.match(response.body,new RegExp(`<meta name="description" content="${regexEscape(xmlEscape(service.description))}">`));
       assert.match(response.body,new RegExp(`<h1>${regexEscape(htmlEscape(service.name))}<\\/h1>`));
@@ -194,6 +237,13 @@ const stopChild=async child=>{
     assert.match(demo.body,/poster="\/media\/video-poster-placeholder\.svg"/);
     assert.match(demo.body,/HTMLMediaElement\.prototype\.play/);
     assert.doesNotMatch(demo.body,/\ssrc="media\/clip\.mp4"/);
+    const demoSlugs=fs.readdirSync(path.join(root,'public','demo'),{withFileTypes:true}).filter(entry=>entry.isDirectory()&&fs.existsSync(path.join(root,'public','demo',entry.name,'index.html'))).map(entry=>entry.name);
+    for(const slug of demoSlugs){
+      const response=await request(port,`/demo/${slug}/`);
+      assert.equal(response.status,200,`${slug} demo should be publicly available`);
+      assertPublicPageMetadata(`/demo/${slug}/`,response.body,false);
+      assert.match(sitemap.body,new RegExp(`<loc>https:\\/\\/www\\.eaglebytes\\.in\\/demo\\/${regexEscape(slug)}\\/<\\/loc>`));
+    }
     for(const[slug,filename]of [['kolibri-studio','inline-867a45c0aade.mp4'],['pardus-studio','inline-70a8898d7d76.mp4']]){
       const actualDemo=await request(port,`/demo/${slug}/`);
       assert.equal(actualDemo.status,200,`${slug} demo should load`);
@@ -218,7 +268,9 @@ const stopChild=async child=>{
     assert.equal(missing.status,404);assert.equal(missing.headers['x-robots-tag'],'noindex,nofollow,noarchive');
     const database=new DatabaseSync(path.join(temp,'data.db'));
     const insertProject=database.prepare('insert into projects(slug,title,category,summary,description,published,featured,sort,created_at) values(?,?,?,?,?,?,?,?,?)');
-    const projectId=Number(insertProject.run('seo-smoke','SEO smoke case study','Case study','Verified project summary.','Detailed project content.',1,1,0,new Date().toISOString()).lastInsertRowid);
+    const projectId=Number(insertProject.run('seo-smoke','SEO smoke case study','Case study','A verified sample website project describing its audience, purpose, visual details and key features.','Detailed project content.',1,1,0,new Date().toISOString()).lastInsertRowid);
+    const fallbackProjects=JSON.parse(fs.readFileSync(path.join(root,'published-projects-fallback.json'),'utf8'));
+    for(const project of fallbackProjects)insertProject.run(project.slug,project.title,project.category,project.summary,project.summary,1,1,project.sort,new Date().toISOString());
     const manifest=JSON.parse(fs.readFileSync(path.join(root,'public','media','optimized','manifest.json'),'utf8'));
     const sourceFile=Object.keys(manifest.sources)[0];
     database.prepare('insert into media(project_id,kind,file,pos) values(?,?,?,?)').run(projectId,'video',sourceFile,0);
@@ -228,12 +280,19 @@ const stopChild=async child=>{
     assert.equal(unpublished.status,404);assert.doesNotMatch((await request(port,'/sitemap.xml')).body,/\/project\/seo-draft/);
     const project=await request(port,'/project/seo-smoke');
     assert.equal(project.status,200);assert.match(project.body,/<title>SEO smoke case study – Eaglebytes<\/title>/);
-    assert.match(project.body,/<meta name="description" content="Verified project summary\.">/);
+    const projectDescription=assertPublicPageMetadata('/project/seo-smoke',project.body);
+    assert.ok(projectDescription.length>=140&&projectDescription.length<=160,'project metadata should stay within the editorial length range');
     assert.match(project.body,/<link rel="canonical" href="https:\/\/www\.eaglebytes\.in\/project\/seo-smoke">/);
     assert.match(project.body,/"@type":"CreativeWork","name":"SEO smoke case study – Eaglebytes","genre":"Case study"/);
     assert.match(project.body,/<\/head>\s*<body data-page="project">/);
     assert.match(project.body,/<script defer src="\/lib\.js"><\/script><script defer src="\/site\.js"><\/script>/);
     assert.equal(project.headers['last-modified'],undefined);
+    for(const fallbackProject of fallbackProjects){
+      const response=await request(port,`/project/${fallbackProject.slug}`);
+      assert.equal(response.status,200,`${fallbackProject.slug} project should be publicly available`);
+      const description=assertPublicPageMetadata(`/project/${fallbackProject.slug}`,response.body);
+      assert.ok(description.length>=140&&description.length<=160,`${fallbackProject.slug} description should follow the editorial length guideline`);
+    }
     const projectApi=await request(port,'/api/projects/seo-smoke');
     const projectData=JSON.parse(projectApi.body);
     assert.equal(projectApi.status,200);
