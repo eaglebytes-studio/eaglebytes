@@ -121,7 +121,8 @@ function withOptimizedMedia(item){
   return{...item,optimization:{sourceBytes:variant.sourceBytes,desktop:{url:publicFile(variant.desktop),bytes:variant.desktop.bytes},mobile:{url:publicFile(variant.mobile),bytes:variant.mobile.bytes},poster:{url:publicFile(variant.poster),bytes:variant.poster.bytes}}}
 }
 const media=id=>qa('select id,kind,file from media where project_id=? order by pos,id',id).then(rows=>rows.map(withOptimizedMedia));
-const demoUrl=slug=>fs.existsSync(path.join(PUB,'demo',slug,'index.html'))?`/demo/${slug}/`:null;
+const demoSlug=slug=>slug==='velluto-soft-serve'?'velluto':slug;
+const demoUrl=slug=>{const demo=demoSlug(slug);return fs.existsSync(path.join(PUB,'demo',demo,'index.html'))?`/demo/${demo}/`:null};
 const publicProjectFallback=(search='')=>{
   const normalizedSearch=String(search||'').toLowerCase();
   return PUBLIC_PROJECT_FALLBACK
@@ -423,7 +424,8 @@ const server=http.createServer(async(req,res)=>{try{
       if(storage){res.writeHead(302,{Location:`${MEDIA_PUBLIC_URL}/${encodeURIComponent(n)}`,'Cache-Control':'public, max-age=31536000, immutable'});return res.end()}
       return file(req,res,path.join(UP,n),'public, max-age=31536000, immutable')}
     const demoRoute=/^\/demo\/([\w-]+)\/?$/.exec(pn);
-    if(demoRoute){const fp=path.join(PUB,'demo',demoRoute[1],'index.html');if(!fs.existsSync(fp))return notFound(req,res);res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*');return file(req,res,fp,'no-cache')}
+    if(demoRoute){if(demoRoute[1]==='velluto'&&!pn.endsWith('/')){res.writeHead(308,{Location:`/demo/velluto/${p.search}`,'Cache-Control':'public, max-age=86400'});return res.end()}
+      const fp=path.join(PUB,'demo',demoRoute[1],'index.html');if(!fs.existsSync(fp))return notFound(req,res);res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*');return file(req,res,fp,'no-cache')}
     const isDemoAsset=pn.startsWith('/demo/');
     if(isDemoAsset){res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*')}
     const PAGES={'/':'index.html','/about':'about.html','/services':'services.html','/solutions':'solutions.html','/privacy-policy':'privacy-policy.html','/terms-of-service':'terms-of-service.html','/portfolio':'portfolio.html','/pricing':'pricing.html','/login':'login.html','/register':'register.html','/account':'account.html','/admin':'admin.html'};

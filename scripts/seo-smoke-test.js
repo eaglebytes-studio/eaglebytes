@@ -112,6 +112,7 @@ const stopChild=async child=>{
   fs.mkdirSync(demoTestDir,{recursive:true});
   fs.writeFileSync(path.join(demoTestDir,'index.html'),'<!doctype html><html><head><title>Demo video test</title></head><body><video src="media/clip.mp4" autoplay muted preload="auto"></video></body></html>');
   for(const slug of ['kolibri-studio','pardus-studio'])fs.cpSync(path.join(root,'public','demo',slug),path.join(temp,'public','demo',slug),{recursive:true});
+  fs.cpSync(path.join(root,'public','demo','velluto'),path.join(temp,'public','demo','velluto'),{recursive:true});
   for(const entry of fs.readdirSync(path.join(root,'public','demo'),{withFileTypes:true})){
     const source=path.join(root,'public','demo',entry.name,'index.html');
     if(!entry.isDirectory()||!fs.existsSync(source))continue;
@@ -244,6 +245,10 @@ const stopChild=async child=>{
       assertPublicPageMetadata(`/demo/${slug}/`,response.body,false);
       assert.match(sitemap.body,new RegExp(`<loc>https:\\/\\/www\\.eaglebytes\\.in\\/demo\\/${regexEscape(slug)}\\/<\\/loc>`));
     }
+    const vellutoDemo=await request(port,'/demo/velluto/');
+    assert.equal(vellutoDemo.status,200,'Velluto demo should load at its Eaglebytes URL');
+    assert.equal((await request(port,'/demo/velluto')).headers.location,'/demo/velluto/','Velluto URL without trailing slash should resolve canonically');
+    assert.equal((await request(port,'/demo/velluto/media/p-hazel.jpg')).status,200,'Velluto demo media should load locally');
     for(const[slug,filename]of [['kolibri-studio','inline-867a45c0aade.mp4'],['pardus-studio','inline-70a8898d7d76.mp4']]){
       const actualDemo=await request(port,`/demo/${slug}/`);
       assert.equal(actualDemo.status,200,`${slug} demo should load`);
