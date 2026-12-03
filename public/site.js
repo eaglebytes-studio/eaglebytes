@@ -122,13 +122,13 @@ async portfolio(){document.title='Portfolio – Eaglebytes';let d;
  const f=h('div',{class:'filters',role:'group','aria-label':'Filter by category'}),g=h('div',{class:'grid'}),notice=h('p',{class:'work-notice','aria-live':'polite'});
  const draw=()=>{f.replaceChildren(...cats.map(c=>h('button',{'aria-pressed':String(c===cur),onclick:()=>{cur=c;draw()}},c,h('sup',0,' '+(c==='All'?d.projects.length:d.projects.filter(p=>p.category===c).length)))));
   const L=d.projects.filter(p=>cur==='All'||p.category===cur);g.replaceChildren(...(L.length?L.map(p=>{
-   const live=p.live_url||p.demo_url,detail=d.fallback&&p.demo_url?p.demo_url:'/project/'+p.slug;let address='';
+   const live=p.demo_url||p.live_url,detail=d.fallback&&p.demo_url?p.demo_url:'/project/'+p.slug;let address='';
    if(live)try{const u=new URL(live,location.origin);address=(live.startsWith('/')?'eaglebytes.in':u.hostname.replace(/^www\./,''))+u.pathname.replace(/\/$/,'')}catch{}
    const index=String(d.projects.indexOf(p)+1).padStart(2,'0');
    return h('article',{class:'card portfolio-card'},
     h('a',{class:'portfolio-cover',href:detail,'aria-label':d.fallback?'Open '+p.title+' demo':'View '+p.title+' project details'},h('div',{class:'box'},cover(p,{autoplay:false,loop:true,previewOnHover:true}),address&&h('span',{class:'url-chip'},address))),
     h('div',{class:'portfolio-meta'},h('div',{class:'portfolio-copy'},h('a',{class:'portfolio-title',href:detail},h('small',0,index),h('h3',0,p.title)),h('p',0,p.summary||p.category||'Website')),
-     h('a',{class:'portfolio-arrow',href:live||detail,target:live?'_blank':null,rel:live?'noopener noreferrer':null,'aria-label':live?'Open '+p.title+' live website':'View '+p.title+' project details'},'↗'))
+     h('a',{class:'portfolio-arrow',href:live||detail,target:live&&!p.demo_url?'_blank':null,rel:live&&!p.demo_url?'noopener noreferrer':null,'aria-label':p.demo_url?'Open '+p.title+' demo':live?'Open '+p.title+' live website':'View '+p.title+' project details'},'↗'))
    )}):[h('div',{class:'empty'},'No projects found.')]))};
  const head=h('div',{class:'pagehead portfolio-head'},h('h1',0,'Portfolio.'),...(d.projects.length?[h('p',{class:'muted'},d.fallback?'Saved published projects. Open a demo to explore it.':'Open a website. Explore it for yourself.')]:[]));
  if(d.fallback)notice.textContent='Live project data is temporarily unavailable; these saved published projects link to available demos.';

@@ -3,8 +3,8 @@ const heroVideo=document.querySelector('.mhero video'),heroSound=document.getEle
 if(heroVideo&&heroSound)heroSound.addEventListener('click',()=>{heroVideo.muted=!heroVideo.muted;heroSound.setAttribute('aria-pressed',String(!heroVideo.muted));heroSound.textContent=heroVideo.muted?'Turn sound on':'Turn sound off';if(heroVideo.paused)window.EaglebytesMedia.play(heroVideo)});
 const sel=document.getElementById('work'),tr=document.getElementById('track'),mobile=matchMedia('(max-width: 700px)');let sl=[],P=[],N=0,last=-1,observer;
 const pad=n=>(n<10?'0':'')+n,$=i=>document.getElementById(i);
-function setCap(i){const p=P[i],a=$('capl'),v=$('capv'),live=p.live_url||p.demo_url;$('capn').replaceChildren(h('b',0,pad(i+1)),p.category||'Project');$('capt').textContent=p.title;$('capd').textContent=p.summary||'';
- a.href=p.fallback&&p.demo_url?p.demo_url:'/project/'+p.slug;a.textContent=p.fallback&&p.demo_url?'View project demo ↗':'Project details →';v.hidden=!live||p.fallback;if(live){v.href=live;v.textContent=p.live_url?'Open live project ↗':'Open live demo ↗'}}
+function setCap(i){const p=P[i],a=$('capl'),v=$('capv'),live=p.demo_url||p.live_url;$('capn').replaceChildren(h('b',0,pad(i+1)),p.category||'Project');$('capt').textContent=p.title;$('capd').textContent=p.summary||'';
+ a.href=p.fallback&&p.demo_url?p.demo_url:'/project/'+p.slug;a.textContent=p.fallback&&p.demo_url?'View project demo ↗':'Project details →';v.hidden=!live||p.fallback;if(live){v.href=live;v.textContent=p.demo_url?'Open live demo ↗':'Open live project ↗'}}
 function prog(){const t=sel.offsetHeight-innerHeight;return t>0?Math.min(1,Math.max(0,-sel.getBoundingClientRect().top/t)):0}
 function slide(){if(!N||mobile.matches)return;const p=prog(),w=sl[0].offsetWidth,gap=parseFloat(getComputedStyle(tr).columnGap)||0,step=w+gap,vw=innerWidth,x=(vw-w)/2-p*(N-1)*step;
  tr.style.transform='translate3d('+x+'px,0,0)';
@@ -22,7 +22,7 @@ ready.then(async()=>{
   sel.replaceChildren(h('div',{class:'wrap work-empty'},h('span',{class:'eyebrow'},'Selected work'),h('h2',0,'Our work could not be loaded.'),h('p',0,'Please check your connection and try again.'),h('button',{class:'btn',type:'button',onclick:()=>location.reload()},'Try again')));
  }else if(N){
   if(degraded){const cap=sel.querySelector('.cap');if(cap)cap.after(h('p',{class:'work-notice','aria-live':'polite'},'Showing saved published projects while the live portfolio service is unavailable.'))}
-  sl=P.map(p=>{const live=p.live_url||p.demo_url;return h('a',{class:'slide',href:live||'/project/'+p.slug,target:live?'_blank':null,rel:live?'noopener noreferrer':null,'aria-label':live?'Open '+p.title+' live demo':'View '+p.title+' project details'},cover(p,{autoplay:false,loop:true,previewOnHover:true}))});tr.replaceChildren(...sl);
+  sl=P.map(p=>{const live=p.demo_url||p.live_url;return h('a',{class:'slide',href:live||'/project/'+p.slug,target:live&&!p.demo_url?'_blank':null,rel:live&&!p.demo_url?'noopener noreferrer':null,'aria-label':p.demo_url?'Open '+p.title+' live demo':live?'Open '+p.title+' live website':'View '+p.title+' project details'},cover(p,{autoplay:false,loop:true,previewOnHover:true}))});tr.replaceChildren(...sl);
   let t=false;addEventListener('scroll',()=>{if(!t){t=true;requestAnimationFrame(()=>{slide();t=false})}},{passive:true});addEventListener('resize',setLayout);setLayout();
  }else{
   sel.style.height='auto';
