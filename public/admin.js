@@ -28,7 +28,7 @@ async function dash(m){const s=await api('/admin/stats'),cards=[['Projects',s.pr
    h('button',{type:'button',class:'admin-shortcut',onclick:()=>{tab='enq';edit=null;shell()}},h('span',0,'Review enquiries'),h('b',0,'→'))))}
 async function projects(m){if(edit!==null)return form(m);const d=await api('/admin/projects');
  const rows=d.projects.map(p=>h('tr',0,h('td',0,p.title),h('td',0,p.category),h('td',0,h('span',{class:'pill'+(p.published?' g':'')},p.published?'Published':'Draft'),p.featured?h('span',{class:'pill',style:'margin-left:6px'},'On slider'):null),h('td',0,p.media.length),
-  h('td',0,h('div',{class:'act'},h('button',{class:'btn ghost sm',onclick:()=>{edit=p;shell()}},'Edit'),h('a',{class:'btn ghost sm',href:'/project/'+p.slug,target:'_blank'},'View'),p.demo_url&&h('a',{class:'btn ghost sm',href:p.demo_url,target:'_blank',rel:'noopener noreferrer'},'Demo'),
+  h('td',0,h('div',{class:'act'},h('button',{class:'btn ghost sm',onclick:()=>{edit=p;shell()}},'Edit'),h('a',{class:'btn ghost sm',href:'/project/'+p.slug,target:'_blank'},'View'),(p.demo_url||p.live_url)&&h('a',{class:'btn ghost sm',href:p.demo_url||p.live_url,target:'_blank',rel:'noopener noreferrer'},'Demo'),
   h('button',{class:'btn red sm',onclick:async()=>{if(confirm('Delete "'+p.title+'" and its media?')){await api('/admin/projects/'+p.id,{method:'DELETE'});shell()}}},'Delete')))));
  m.replaceChildren(h('h2',0,'Projects',h('button',{class:'btn',onclick:()=>{edit={};shell()}},'+ New project')),
   d.projects.length?h('div',{class:'tw'},h('table',{class:'tbl'},h('thead',0,h('tr',0,...['Title','Category','Status','Media','Actions'].map(x=>h('th',0,x)))),h('tbody',0,rows))):h('p',{class:'muted'},'No projects yet. Create your first one.'))}
