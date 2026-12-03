@@ -143,7 +143,7 @@ async project(){const slug=decodeURIComponent(location.pathname.split('/').pop()
  app.replaceChildren(h('div',{class:'wrap'},h('div',{class:'detail'},h('div',0,view,p.media.length>1&&thumbs),
   h('div',{class:'info'},h('a',{href:'/portfolio',class:'muted'},'← All projects'),h('div',{class:'cat',style:'margin-top:14px'},p.category||'Project'),h('h1',0,p.title),h('p',{class:'muted'},p.summary),h('div',{class:'desc'},p.description),
    p.demo_url&&h('a',{class:'btn',href:p.demo_url,target:'_blank',rel:'noopener noreferrer'},'Open live demo ↗'),
-   p.live_url&&h('a',{class:'btn ghost',href:p.live_url,target:'_blank',rel:'noopener noreferrer'},'Open live project ↗'),
+   p.live_url&&!p.demo_url&&h('a',{class:'btn ghost',href:p.live_url,target:'_blank',rel:'noopener noreferrer'},'Open live project ↗'),
    panel('Source code',p.source_code,p.locked,p.has_source,p.title),panel('Prompt',p.prompt,p.locked,p.has_prompt)))))},
 async pricing(){document.title='Pricing – Eaglebytes';
  const enquiry=text=>'/?enquiry='+encodeURIComponent(text)+'#start';
