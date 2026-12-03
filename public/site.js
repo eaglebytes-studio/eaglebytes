@@ -9,7 +9,7 @@ const SVC=[["Web","Website Design & Development","Sites that load fast and conve
 ["Growth","SEO & SEM","Be found when it matters.","Organic and paid search working together. SEO builds lasting visibility while SEM brings qualified visitors from day one.",["SEO: technical audit and site-health fixes","SEO: keyword research, on-page work and content","SEO: local SEO and Google Business Profile","SEM: Google Ads setup, keywords and ad copy","SEM: conversion tracking, bid management and testing","Transparent reports on rankings, traffic and leads"]]];
 const PAL=[['#0f1d3a','#2d54d8'],['#f4b860','#c4561a'],['#17806d','#0a3d3b'],['#7b5bd6','#2b1a63'],['#d9544d','#6b1b2e'],['#5ab0e0','#1b4d7a'],['#14211f','#2b7a68'],['#1d2a4d','#9db4ff']];
 const art=p=>{let n=0;for(const c of p.slug)n=(n*31+c.charCodeAt(0))>>>0;const[a,b]=PAL[n%PAL.length];return h('div',{class:'shot',style:`--a:${a};--b:${b}`},h('span',0,p.title),h('em'),h('b',0,p.title))};
-const cover=(p,o={autoplay:true,loop:true})=>p.cover?mediaEl(p.cover,{alt:p.title,...o}):p.cover_url?h('img',{src:p.cover_url,alt:p.title,loading:'lazy',decoding:'async'}):art(p);
+const cover=(p,o={autoplay:true,loop:true})=>p.cover_url?h('img',{src:p.cover_url,alt:p.title,loading:'lazy',decoding:'async'}):p.cover?mediaEl(p.cover,{alt:p.title,...o}):art(p);
 const app=document.getElementById('app'),navEl=document.getElementById('nav'),dropEl=document.getElementById('drop'),footEl=document.getElementById('foot');
 let showCookieSettings=()=>{};
 const GTM_ID=window.GTM_ID||'GTM-T7KT6JZ8';

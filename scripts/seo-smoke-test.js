@@ -120,6 +120,8 @@ const stopChild=async child=>{
     fs.mkdirSync(destination,{recursive:true});
     fs.copyFileSync(source,path.join(destination,'index.html'));
   }
+  fs.mkdirSync(path.join(temp,'public','demo','tavola','dishes'),{recursive:true});
+  fs.copyFileSync(path.join(root,'public','demo','tavola','dishes','dish-01.webp'),path.join(temp,'public','demo','tavola','dishes','dish-01.webp'));
   fs.cpSync(path.join(root,'public','demo','media-posters'),path.join(temp,'public','demo','media-posters'),{recursive:true});
   fs.copyFileSync(path.join(root,'server.js'),path.join(temp,'server.js'));
   fs.copyFileSync(path.join(root,'published-projects-fallback.json'),path.join(temp,'published-projects-fallback.json'));
@@ -276,6 +278,7 @@ const stopChild=async child=>{
     const projectId=Number(insertProject.run('seo-smoke','SEO smoke case study','Case study','A verified sample website project describing its audience, purpose, visual details and key features.','Detailed project content.',1,1,0,new Date().toISOString()).lastInsertRowid);
     const fallbackProjects=JSON.parse(fs.readFileSync(path.join(root,'published-projects-fallback.json'),'utf8'));
     for(const project of fallbackProjects)insertProject.run(project.slug,project.title,project.category,project.summary,project.summary,1,1,project.sort,new Date().toISOString());
+    insertProject.run('velluto-soft-serve','Velluto Soft Serve','Food & Beverage','A local demo cover test.','A local demo cover test.',1,1,0,new Date().toISOString());
     const manifest=JSON.parse(fs.readFileSync(path.join(root,'public','media','optimized','manifest.json'),'utf8'));
     const sourceFile=Object.keys(manifest.sources)[0];
     database.prepare('insert into media(project_id,kind,file,pos) values(?,?,?,?)').run(projectId,'video',sourceFile,0);
@@ -307,6 +310,16 @@ const stopChild=async child=>{
     assert.match(projectData.media[0].optimization.poster.url,/^\/media\/optimized\/.*-poster-[a-f0-9]{12}\.webp$/);
     const projectList=JSON.parse((await request(port,'/api/projects')).body);
     assert.equal(projectList.projects.find(item=>item.slug==='seo-smoke').cover.optimization.sourceBytes,manifest.sources[sourceFile].sourceBytes);
+    const localCovers=new Map([
+      ['velluto-soft-serve','/demo/velluto/media/p-choco.jpg'],
+      ['natural-coffee','/demo/media-posters/demo-6891fcd9c656.webp'],
+      ['zahrya-kunafa','/demo/media-posters/demo-4fb3b2ce0cb2.webp'],
+      ['tavola','/demo/tavola/dishes/dish-01.webp'],
+    ]);
+    for(const [slug,coverUrl] of localCovers){
+      assert.equal(projectList.projects.find(item=>item.slug===slug).cover_url,coverUrl,`${slug} should use a local demo cover`);
+      assert.equal((await request(port,coverUrl)).status,200,`${slug} local cover should load`);
+    }
     const optimizedVideo=await request(port,projectData.media[0].optimization.desktop.url,{Range:'bytes=0-31'});
     assert.equal(optimizedVideo.status,206);assert.equal(optimizedVideo.bytes,32);
     assert.equal(optimizedVideo.headers['content-type'],'video/mp4');

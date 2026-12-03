@@ -123,12 +123,19 @@ function withOptimizedMedia(item){
 const media=id=>qa('select id,kind,file from media where project_id=? order by pos,id',id).then(rows=>rows.map(withOptimizedMedia));
 const demoSlug=slug=>slug==='velluto-soft-serve'?'velluto':slug;
 const demoUrl=slug=>{const demo=demoSlug(slug);return fs.existsSync(path.join(PUB,'demo',demo,'index.html'))?`/demo/${demo}/`:null};
+const demoCoverImages={'velluto-soft-serve':'/demo/velluto/media/p-choco.jpg',tavola:'/demo/tavola/dishes/dish-01.webp'};
+const demoCoverUrl=slug=>{
+  const demo=demoSlug(slug);
+  const preferred=[`${demo}/media/hero.mp4`,`${demo}/assets/hero.mp4`,`${demo}/assets/trimurti-web.mp4`];
+  const source=preferred.find(item=>demoPosters[item])||Object.keys(demoPosters).find(item=>item.startsWith(`${demo}/`));
+  return source?demoPosters[source]:demoCoverImages[slug]||null
+};
 const publicProjectFallback=(search='')=>{
   const normalizedSearch=String(search||'').toLowerCase();
   return PUBLIC_PROJECT_FALLBACK
     .filter(project=>typeof project.slug==='string'&&/^[\w-]+$/.test(project.slug)&&demoUrl(project.slug))
     .filter(project=>!normalizedSearch||(project.title+' '+project.category+' '+project.summary).toLowerCase().includes(normalizedSearch))
-    .map(project=>({...project,live_url:'',demo_url:demoUrl(project.slug),cover:null,fallback:true}))
+    .map(project=>({...project,live_url:'',demo_url:demoUrl(project.slug),cover:null,cover_url:project.cover_url||demoCoverUrl(project.slug),fallback:true}))
 };
 function sendPublicProjectFallback(res,search=''){
   res.setHeader('X-Robots-Tag','noindex,nofollow,noarchive');
@@ -167,7 +174,7 @@ R('GET','/api/projects',async c=>{
   const search=(c.q.get('q')||'').toLowerCase();
   try{
     const rows=(await qa("select p.id,p.slug,p.title,p.category,p.summary,p.live_url,p.featured,p.sort,(select m.kind from media m where m.project_id=p.id order by m.pos,m.id limit 1) cover_kind,(select m.file from media m where m.project_id=p.id order by m.pos,m.id limit 1) cover_file from projects p where p.published=1 order by p.id desc")).filter(r=>!search||(r.title+' '+r.category+' '+r.summary).toLowerCase().includes(search));
-    const projects=rows.map(r=>({...r,demo_url:demoUrl(r.slug),cover:r.cover_file?withOptimizedMedia({kind:r.cover_kind,file:r.cover_file}):null}));
+    const projects=rows.map(r=>({...r,demo_url:demoUrl(r.slug),cover:r.cover_file?withOptimizedMedia({kind:r.cover_kind,file:r.cover_file}):null,cover_url:demoCoverUrl(r.slug)}));
     return send(c.res,200,{locked:!(await hasAccess(c.user)),projects})
   }catch(error){
     console.error('Serving published project fallback after database failure:',error.message);
