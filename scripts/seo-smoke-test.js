@@ -27,6 +27,13 @@ const postJson=(port,url,value)=>new Promise((resolve,reject)=>{
   req.setTimeout(5000,()=>req.destroy(new Error(`Request timed out: ${url}`)));
   req.on('error',reject);req.end(body);
 });
+const putBinary=(port,url,value,headers={})=>new Promise((resolve,reject)=>{
+  const req=http.request({hostname:'127.0.0.1',port,path:url,method:'PUT',headers:{'Content-Type':'application/zip','Content-Length':value.length,...headers}},res=>{
+    const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>{const body=Buffer.concat(chunks);resolve({status:res.statusCode,headers:res.headers,body,bytes:body.length})});
+  });
+  req.setTimeout(5000,()=>req.destroy(new Error(`Request timed out: ${url}`)));
+  req.on('error',reject);req.end(value);
+});
 const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject);portServer.listen(0,'127.0.0.1',()=>{const port=portServer.address().port;portServer.close(error=>error?reject(error):resolve(port))})});
 const collectOutput=child=>{
   const chunks=[];
@@ -276,6 +283,7 @@ const stopChild=async child=>{
     const database=new DatabaseSync(path.join(temp,'data.db'));
     const insertProject=database.prepare('insert into projects(slug,title,category,summary,description,published,featured,sort,created_at) values(?,?,?,?,?,?,?,?,?)');
     const projectId=Number(insertProject.run('seo-smoke','SEO smoke case study','Case study','A verified sample website project describing its audience, purpose, visual details and key features.','Detailed project content.',1,1,0,new Date().toISOString()).lastInsertRowid);
+    database.prepare('update projects set source_code=?,prompt=? where id=?').run('export const answer = 42;','Build a safe sample project.',projectId);
     const fallbackProjects=JSON.parse(fs.readFileSync(path.join(root,'published-projects-fallback.json'),'utf8'));
     for(const project of fallbackProjects)insertProject.run(project.slug,project.title,project.category,project.summary,project.summary,1,1,project.sort,new Date().toISOString());
     insertProject.run('velluto-soft-serve','Velluto Soft Serve','Food & Beverage','A local demo cover test.','A local demo cover test.',1,1,0,new Date().toISOString());
@@ -304,6 +312,8 @@ const stopChild=async child=>{
     const projectApi=await request(port,'/api/projects/seo-smoke');
     const projectData=JSON.parse(projectApi.body);
     assert.equal(projectApi.status,200);
+    assert.equal(projectData.has_source,true);assert.equal(projectData.has_prompt,true);assert.equal(projectData.has_archive,false);
+    assert.equal((await request(port,'/api/projects/seo-smoke/download/source')).status,401,'source downloads should require login');
     assert.equal(projectData.media[0].optimization.sourceBytes,manifest.sources[sourceFile].sourceBytes);
     assert.match(projectData.media[0].optimization.desktop.url,/^\/media\/optimized\/.*-desktop-[a-f0-9]{12}\.mp4$/);
     assert.match(projectData.media[0].optimization.mobile.url,/^\/media\/optimized\/.*-mobile-[a-f0-9]{12}\.mp4$/);
@@ -320,6 +330,43 @@ const stopChild=async child=>{
       assert.equal(projectList.projects.find(item=>item.slug===slug).cover_url,coverUrl,`${slug} should use a local demo cover`);
       assert.equal((await request(port,coverUrl)).status,200,`${slug} local cover should load`);
     }
+    const adminRegistration=await postJson(port,'/api/register',{name:'Archive Test Admin',email:'archive-admin@example.test',password:'ArchiveTestPassword1!'});
+    assert.equal(adminRegistration.status,200);
+    const adminCookie=adminRegistration.headers['set-cookie'][0].split(';',1)[0];
+    const memberRegistration=await postJson(port,'/api/register',{name:'Archive Test Member',email:'archive-member@example.test',password:'ArchiveTestPassword1!'});
+    assert.equal(memberRegistration.status,200);
+    const memberCookie=memberRegistration.headers['set-cookie'][0].split(';',1)[0];
+    const authDatabase=new DatabaseSync(path.join(temp,'data.db'));
+    authDatabase.prepare("update users set role='admin' where email=?").run('archive-admin@example.test');
+    const member=authDatabase.prepare('select id from users where email=?').get('archive-member@example.test');
+    authDatabase.prepare("insert into subs(user_id,plan,status,ends_at,created_at) values(?,'monthly','active',?,?)").run(member.id,new Date(Date.now()-86400000).toISOString(),new Date().toISOString());
+    authDatabase.close();
+    const archive=Buffer.from('504b0506000000000000000000000000000000000000','hex');
+    assert.equal((await putBinary(port,`/api/admin/projects/${projectId}/archive`,archive)).status,401,'archive upload should require admin access');
+    assert.equal((await putBinary(port,`/api/admin/projects/${projectId}/archive`,Buffer.alloc(22),{Cookie:adminCookie})).status,415,'non-ZIP uploads should be rejected');
+    const uploadedArchive=await putBinary(port,`/api/admin/projects/${projectId}/archive`,archive,{Cookie:adminCookie});
+    assert.equal(uploadedArchive.status,200);assert.equal(JSON.parse(uploadedArchive.body.toString()).filename,'seo-smoke-source.zip');
+    const lockedMember=await request(port,'/api/projects/seo-smoke/download/source',{Cookie:memberCookie});
+    assert.equal(lockedMember.status,403,'downloads should require an active subscription');
+    assert.equal((await request(port,'/api/projects/seo-smoke/download/archive',{Cookie:memberCookie})).status,403,'ZIP downloads should require an active subscription');
+    const publicProjectWithArchive=JSON.parse((await request(port,'/api/projects/seo-smoke')).body);
+    assert.equal(publicProjectWithArchive.has_archive,true);assert.equal(publicProjectWithArchive.archive_data,undefined);
+    const memberDatabase=new DatabaseSync(path.join(temp,'data.db'));
+    memberDatabase.prepare("update subs set ends_at=? where user_id=?").run(new Date(Date.now()+86400000).toISOString(),member.id);
+    memberDatabase.close();
+    for(const [kind,expected,filename] of [['source','export const answer = 42;','seo-smoke-source-code.txt'],['prompt','Build a safe sample project.','seo-smoke-prompt.txt']]){
+      const downloaded=await request(port,`/api/projects/seo-smoke/download/${kind}`,{Cookie:memberCookie});
+      assert.equal(downloaded.status,200);assert.equal(downloaded.body,expected);
+      assert.match(downloaded.headers['content-disposition'],new RegExp(`attachment; filename="${filename}"`));
+      assert.equal(downloaded.headers['cache-control'],'private, no-store');
+    }
+    const downloadedArchive=await request(port,'/api/projects/seo-smoke/download/archive',{Cookie:memberCookie});
+    assert.equal(downloadedArchive.status,200);assert.equal(downloadedArchive.bytes,archive.length);
+    assert.equal(downloadedArchive.headers['content-type'],'application/zip');
+    assert.match(downloadedArchive.headers['content-disposition'],/attachment; filename="seo-smoke-source\.zip"/);
+    const adminProjects=JSON.parse((await request(port,'/api/admin/projects',{Cookie:adminCookie})).body);
+    assert.equal(adminProjects.projects.find(item=>item.id===projectId).archive_name,'seo-smoke-source.zip');
+    assert.equal(adminProjects.projects.find(item=>item.id===projectId).archive_data,undefined);
     const optimizedVideo=await request(port,projectData.media[0].optimization.desktop.url,{Range:'bytes=0-31'});
     assert.equal(optimizedVideo.status,206);assert.equal(optimizedVideo.bytes,32);
     assert.equal(optimizedVideo.headers['content-type'],'video/mp4');

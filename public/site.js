@@ -106,8 +106,8 @@ const updateDock=()=>{const work=PAGE==='home'&&document.getElementById('work'),
 const pos=()=>{const f=!HERO||scrollY>innerHeight*.7;navEl.classList.toggle('float',f);if(!f)closeDrop();updateDock()};
 const lockedBadge=()=>h('span',{class:'badge'},'🔒 Subscribers');
 function copyBtn(get){const b=h('button',{class:'btn ghost sm',onclick:async()=>{try{await navigator.clipboard.writeText(get());b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)}catch{b.textContent='Copy failed'}}},'Copy');return b}
-function panel(title,text,locked,has,projectTitle){if(!has)return null;
- if(!locked)return h('div',{class:'panel'},h('div',{class:'ph'},title,copyBtn(()=>text)),h('pre',0,text));
+function panel(title,text,locked,has,projectTitle,projectSlug,kind){if(!has)return null;
+ if(!locked)return h('div',{class:'panel'},h('div',{class:'ph'},title,h('span',{style:'display:flex;gap:8px;align-items:center'},copyBtn(()=>text),h('a',{class:'btn ghost sm',href:`/api/projects/${encodeURIComponent(projectSlug)}/download/${kind}`},'Download .txt'))),h('pre',0,text));
  return h('div',{class:'panel'},h('div',{class:'ph'},title,'🔒'),h('div',{class:'lock'},h('div',{class:'fake','aria-hidden':'true'},'const project = build(idea);\nexport default function App() {\n  return render(project);\n}'),
   title==='Source code'
    ?[h('p',0,'Ask us about the source code for '+projectTitle+'.'),h('a',{class:'btn',href:'/?enquiry='+encodeURIComponent('I am interested in source-code packages for '+projectTitle+'. Please tell me about the one-website and three-website options.')+'#start'},'Enquire about this website')]
@@ -144,7 +144,8 @@ async project(){const slug=decodeURIComponent(location.pathname.split('/').pop()
   h('div',{class:'info'},h('a',{href:'/portfolio',class:'muted'},'← All projects'),h('div',{class:'cat',style:'margin-top:14px'},p.category||'Project'),h('h1',0,p.title),h('p',{class:'muted'},p.summary),h('div',{class:'desc'},p.description),
    p.demo_url&&h('a',{class:'btn',href:p.demo_url,target:'_blank',rel:'noopener noreferrer'},'Open live demo ↗'),
    p.live_url&&!p.demo_url&&h('a',{class:'btn ghost',href:p.live_url,target:'_blank',rel:'noopener noreferrer'},'Open live project ↗'),
-   panel('Source code',p.source_code,p.locked,p.has_source,p.title),panel('Prompt',p.prompt,p.locked,p.has_prompt)))))},
+   panel('Source code',p.source_code,p.locked,p.has_source,p.title,p.slug,'source'),panel('Prompt',p.prompt,p.locked,p.has_prompt,p.title,p.slug,'prompt'),
+   p.has_archive&&(p.locked?h('div',{class:'panel'},h('div',{class:'ph'},'Project ZIP','🔒'),h('div',{class:'lock'},h('p',0,'Subscribe to download this project ZIP.'))):h('a',{class:'btn ghost',href:`/api/projects/${encodeURIComponent(p.slug)}/download/archive`},'Download project ZIP'))))))},
 async pricing(){document.title='Pricing – Eaglebytes';
  const enquiry=text=>'/?enquiry='+encodeURIComponent(text)+'#start';
  const packages=[

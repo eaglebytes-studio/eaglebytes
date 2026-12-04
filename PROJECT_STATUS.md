@@ -31,6 +31,8 @@ Commit `d776ade` (“Optimize video delivery and technical SEO”) was pushed to
 
 Portfolio cards now use Eaglebytes-hosted images and video posters from each linked demo, avoiding failed Neon Storage cover URLs while keeping the saved project media unchanged. Velluto and Tavola use local demo images; other demos use their generated local WebP posters. `npm run test:seo`, JavaScript syntax checks and `git diff --check` passed for this change.
 
+Project access now includes subscriber-gated text downloads for source code and prompts. Admins can attach one private ZIP archive per project (10 MiB maximum); archives are stored in the existing database and are never extracted or executed. This uses existing infrastructure only, but uploaded ZIPs consume the database's available storage quota. Smoke tests cover upload authorization, ZIP validation, subscriber gating and download responses.
+
 With the user's approval, Cache-Control metadata was updated on seven public Neon video objects. Their Content-Length, MIME type and sampled byte ranges were verified unchanged. No database rows/schema or source video bytes were modified, and no Neon media derivatives were uploaded.
 
 The application is a Node.js HTTP server with static HTML/CSS/JavaScript, Neon PostgreSQL and Neon Object Storage on Render, a local SQLite fallback, and Cloudflare in front of Render. It is not a React/Next.js application.

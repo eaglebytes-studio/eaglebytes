@@ -1,5 +1,5 @@
 const root=document.getElementById('root');let tab='dash',edit=null;
-const MAXMB=300;
+const MAXMB=300,MAX_ARCHIVE_BYTES=10*1048576;
 async function boot(){let m;try{m=await api('/me')}catch{}if(m?.user?.role==='admin')return shell();login(m?.user?'This account is not an admin.':'')}
 function login(err){const msg=h('p',{class:'msg','aria-live':'polite'},err||''),em=h('input',{class:'i',type:'email',id:'e',required:true,autocomplete:'username'}),pw=h('input',{class:'i',type:'password',id:'p',required:true,autocomplete:'current-password'});
  root.replaceChildren(h('main',{class:'admin-auth'},
@@ -34,7 +34,16 @@ async function projects(m){if(edit!==null)return form(m);const d=await api('/adm
   d.projects.length?h('div',{class:'tw'},h('table',{class:'tbl'},h('thead',0,h('tr',0,...['Title','Category','Status','Media','Actions'].map(x=>h('th',0,x)))),h('tbody',0,rows))):h('p',{class:'muted'},'No projects yet. Create your first one.'))}
 function upload(id,file,bar){return new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('POST','/api/admin/projects/'+id+'/media');x.setRequestHeader('Content-Type',file.type);
  x.upload.onprogress=e=>{if(e.lengthComputable)bar.style.width=(e.loaded/e.total*100)+'%'};x.onload=()=>{let d={};try{d=JSON.parse(x.responseText)}catch{}x.status<300?ok(d):no(new Error(d.error||'Upload failed'))};x.onerror=()=>no(new Error('Network error'));x.send(file)})}
-function form(m){const p=edit,isNew=!p.id,files=[],msg=h('p',{class:'msg'}),ex=h('div',{class:'mg'}),pend=h('div',{class:'mg'}),prog=h('div');
+function uploadArchive(id,file,bar){return new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('PUT','/api/admin/projects/'+id+'/archive');x.setRequestHeader('Content-Type','application/zip');
+ x.upload.onprogress=e=>{if(e.lengthComputable)bar.style.width=(e.loaded/e.total*100)+'%'};x.onload=()=>{let d={};try{d=JSON.parse(x.responseText)}catch{}x.status<300?ok(d):no(new Error(d.error||'ZIP upload failed'))};x.onerror=()=>no(new Error('Network error'));x.send(file)})}
+function form(m){const p=edit,isNew=!p.id,files=[],msg=h('p',{class:'msg'}),ex=h('div',{class:'mg'}),pend=h('div',{class:'mg'}),prog=h('div');let archiveFile=null;
+ const archiveState=h('p',{class:'muted',style:'margin:0'},p.archive_name?'Current file: '+p.archive_name:'No project ZIP uploaded.');
+ const archiveInput=h('input',{type:'file',accept:'.zip,application/zip',style:'display:none'});
+ const archivePick=h('button',{class:'btn ghost sm',type:'button',onclick:()=>archiveInput.click()},'Choose project ZIP (10 MB max)');
+ archiveInput.onchange=()=>{const f=archiveInput.files[0];archiveInput.value='';if(!f)return;
+  if(!/\.zip$/i.test(f.name)){msg.textContent='Choose a .zip file.';archiveFile=null;return}
+  if(f.size<22||f.size>MAX_ARCHIVE_BYTES){msg.textContent='ZIP must be between 22 bytes and 10 MB.';archiveFile=null;return}
+  archiveFile=f;msg.textContent='';archiveState.textContent='Selected: '+f.name};
  const fld=(k,l,t='input',full)=>{const e=h(t,{class:'i',id:k,type:t==='input'?'text':null,placeholder:k==='live_url'?'https://…':null});e.value=p[k]||'';return[h('div',{class:full?'full':''},h('label',{class:'f',for:k},l),e),e]};
  const F={};const mk=(...a)=>{const[n,e]=fld(...a);F[a[0]]=e;return n};
  const pub=h('input',{type:'checkbox',id:'pub'}),fea=h('input',{type:'checkbox',id:'fea'});pub.checked=isNew?true:!!p.published;fea.checked=isNew?true:!!p.featured;
@@ -49,11 +58,16 @@ function form(m){const p=edit,isNew=!p.id,files=[],msg=h('p',{class:'msg'}),ex=h
  drawEx();
  m.replaceChildren(h('h2',0,isNew?'New project':'Edit project',h('button',{class:'btn ghost',onclick:()=>{edit=null;shell()}},'← Back')),
   h('form',{class:'pf',onsubmit:async e=>{e.preventDefault();btn.disabled=true;msg.textContent='';msg.className='msg';
-   try{const body={published:pub.checked,featured:fea.checked};for(const k in F)body[k]=F[k].value;const r=isNew?await api('/admin/projects',{method:'POST',body}):await api('/admin/projects/'+p.id,{method:'PUT',body});
-    for(const f of files){const bar=h('i');prog.append(h('div',0,f.name,h('div',{class:'bar'},bar)));await upload(r.id,f,bar)}
+   try{const body={published:pub.checked,featured:fea.checked};for(const k in F)body[k]=F[k].value;const r=p.id?await api('/admin/projects/'+p.id,{method:'PUT',body}):await api('/admin/projects',{method:'POST',body});
+    p.id=p.id||r.id;p.slug=r.slug||p.slug;Object.assign(p,body);
+    if(archiveFile){const bar=h('i');prog.append(h('div',0,archiveFile.name,h('div',{class:'bar'},bar)));const uploaded=await uploadArchive(p.id,archiveFile,bar);p.archive_name=uploaded.filename;archiveFile=null;archiveState.textContent='Uploaded: '+uploaded.filename}
+    for(const f of files){const bar=h('i');prog.append(h('div',0,f.name,h('div',{class:'bar'},bar)));await upload(p.id,f,bar)}
     edit=null;shell()}catch(x){msg.textContent=x.message;btn.disabled=false}}},
   mk('title','Title','input',true),mk('category','Category'),mk('live_url','Project link (URL)'),mk('sort','Slider order (lower shows first)'),p.demo_url&&h('div',{class:'full'},h('label',{class:'f',for:'demo_url'},'Demo URL'),h('input',{class:'i',id:'demo_url',type:'url',value:new URL(p.demo_url,location.origin).href,readonly:true})),mk('summary','Short summary','input',true),mk('description','Description','textarea',true),mk('source_code','Source code (subscribers only)','textarea',true),mk('prompt','Prompt (subscribers only)','textarea',true),
   h('div',{class:'full'},h('label',{class:'f'},'Images and videos'),ex,pend,dz,inp,prog),
+  h('div',{class:'full'},h('label',{class:'f'},'Private project ZIP'),h('p',{class:'muted'},'Upload a ZIP archive to store it for subscriber downloads. It will not be unpacked, executed or published as a demo.'),archiveState,
+   p.archive_name&&p.slug&&h('a',{class:'btn ghost sm',href:'/api/projects/'+encodeURIComponent(p.slug)+'/download/archive'},'Download current ZIP'),
+   archivePick,archiveInput),
   h('div',{class:'full',style:'margin-top:16px;display:grid;gap:10px'},h('label',{style:'display:flex;gap:8px;align-items:center'},pub,'Published (visible on the site)'),h('label',{style:'display:flex;gap:8px;align-items:center'},fea,'Show on the home page slider')),
   h('div',{class:'full',style:'margin-top:18px'},btn,msg)))}
 async function users(m){const d=await api('/admin/users');

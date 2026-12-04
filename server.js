@@ -4,7 +4,7 @@ const zlib=require('zlib');
 const {DatabaseSync}=require('node:sqlite'),{pipeline}=require('stream/promises'),{Transform}=require('stream');
 const {Pool}=require('pg');
 const {S3Client,PutObjectCommand,DeleteObjectCommand}=require('@aws-sdk/client-s3');
-const E=process.env,PORT=+E.PORT||3000,SECRET=E.JWT_SECRET||'',MAXMB=+E.MAX_UPLOAD_MB||300;
+const E=process.env,PORT=+E.PORT||3000,SECRET=E.JWT_SECRET||'',MAXMB=+E.MAX_UPLOAD_MB||300,MAX_ARCHIVE_BYTES=10*1024*1024;
 if(SECRET.length<24){console.error('Set JWT_SECRET (24+ characters) in .env');process.exit(1)}
 const ROOT=__dirname,UP=path.join(ROOT,'uploads'),PUB=path.join(ROOT,'public');
 const GTM_ID=/^GTM-[A-Z0-9]+$/.test(E.GTM_ID||'')?(E.GTM_ID||''):'GTM-T7KT6JZ8';
@@ -49,11 +49,13 @@ const storage=hasStorage?new S3Client({region:E.AWS_REGION,endpoint:E.AWS_ENDPOI
 const SQLITE_SCHEMA=`pragma journal_mode=WAL;pragma foreign_keys=on;
 create table if not exists users(id integer primary key,email text unique not null,name text,hash text not null,role text default 'user',created_at text);
 create table if not exists projects(id integer primary key,slug text unique not null,title text not null,category text,summary text,description text,live_url text,source_code text,prompt text,published integer default 1,created_at text);
+create table if not exists project_archives(id integer primary key,project_id integer unique not null references projects(id) on delete cascade,filename text not null,archive_data blob not null,created_at text not null);
 create table if not exists media(id integer primary key,project_id integer not null references projects(id) on delete cascade,kind text not null,file text not null,pos integer default 0);
 create table if not exists subs(id integer primary key,user_id integer not null,plan text,status text,ends_at text,order_id text,payment_id text,amount integer,created_at text);
 create table if not exists enquiries(id integer primary key,name text,email text,phone text,website text,services text,budget text,timeline text,message text,created_at text);`;
 const POSTGRES_SCHEMA=`create table if not exists users(id serial primary key,email text unique not null,name text,hash text not null,role text default 'user',created_at text);
 create table if not exists projects(id serial primary key,slug text unique not null,title text not null,category text,summary text,description text,live_url text,source_code text,prompt text,published integer default 1,featured integer default 1,sort integer default 0,created_at text);
+create table if not exists project_archives(id serial primary key,project_id integer unique not null references projects(id) on delete cascade,filename text not null,archive_data bytea not null,created_at text not null);
 create table if not exists media(id serial primary key,project_id integer not null references projects(id) on delete cascade,kind text not null,file text not null,pos integer default 0);
 create table if not exists subs(id serial primary key,user_id integer not null,plan text,status text,ends_at text,order_id text,payment_id text,amount integer,created_at text);
 create table if not exists enquiries(id serial primary key,name text,email text,phone text,website text,services text,budget text,timeline text,message text,created_at text);
@@ -96,6 +98,7 @@ function logSeoRequest(req,res,pathname,hostname){
   console.info(JSON.stringify(event))
 }
 async function body(req,max=2e6){let n=0;const ch=[];for await(const c of req){n+=c.length;if(n>max)throw bad('Request too large',413);ch.push(c)}try{return JSON.parse(Buffer.concat(ch).toString()||'{}')}catch{throw bad('Invalid JSON')}}
+async function binaryBody(req,max){let n=0;const chunks=[];for await(const chunk of req){n+=chunk.length;if(n>max)throw bad('File too large',413);chunks.push(chunk)}return Buffer.concat(chunks,n)}
 const hashPw=pw=>{const s=crypto.randomBytes(16);return s.toString('hex')+':'+crypto.scryptSync(pw,s,64).toString('hex')};
 const checkPw=(pw,st)=>{const[s,h]=st.split(':');const x=crypto.scryptSync(pw,Buffer.from(s,'hex'),64);return crypto.timingSafeEqual(x,Buffer.from(h,'hex'))};
 const mac=p=>crypto.createHmac('sha256',SECRET).update(p).digest('base64url');
@@ -182,8 +185,25 @@ R('GET','/api/projects',async c=>{
   }
 });
 R('GET','/api/projects/:slug',async c=>{const p=await q('select * from projects where slug=? and (published=1 or ?)',c.p.slug,c.user?.role==='admin'?1:0);if(!p)throw bad('Project not found',404);
-  const open=await hasAccess(c.user),o={id:p.id,slug:p.slug,title:p.title,category:p.category,summary:p.summary,description:p.description,live_url:p.live_url,demo_url:demoUrl(p.slug),media:await media(p.id),locked:!open,has_source:!!p.source_code,has_prompt:!!p.prompt};
+  const open=await hasAccess(c.user),archive=await q('select 1 from project_archives where project_id=?',p.id),o={id:p.id,slug:p.slug,title:p.title,category:p.category,summary:p.summary,description:p.description,live_url:p.live_url,demo_url:demoUrl(p.slug),media:await media(p.id),locked:!open,has_source:!!p.source_code,has_prompt:!!p.prompt,has_archive:!!archive};
   if(open){o.source_code=p.source_code;o.prompt=p.prompt}send(c.res,200,o)});
+R('GET','/api/projects/:slug/download/:kind',async c=>{
+  if(!c.user)throw bad('Please log in to download project files',401);
+  if(!await hasAccess(c.user))throw bad('An active subscription is required',403);
+  const p=await q('select id,slug,source_code,prompt from projects where slug=? and (published=1 or ?)',c.p.slug,c.user.role==='admin'?1:0);
+  if(!p)throw bad('Project not found',404);
+  const safeSlug=slugify(p.slug);let content,filename,type;
+  if(c.p.kind==='source'&&p.source_code){content=p.source_code;filename=`${safeSlug}-source-code.txt`;type='text/plain; charset=utf-8'}
+  else if(c.p.kind==='prompt'&&p.prompt){content=p.prompt;filename=`${safeSlug}-prompt.txt`;type='text/plain; charset=utf-8'}
+  else if(c.p.kind==='archive'){
+    const archive=await q('select archive_data from project_archives where project_id=?',p.id);
+    if(!archive)throw bad('Project ZIP not found',404);
+    content=archive.archive_data;filename=`${safeSlug}-source.zip`;type='application/zip'
+  }else throw bad('Project download not found',404);
+  const output=Buffer.isBuffer(content)?content:content instanceof Uint8Array?Buffer.from(content):Buffer.from(String(content),'utf8');
+  c.res.writeHead(200,{'Content-Type':type,'Content-Disposition':`attachment; filename="${filename}"`,'Content-Length':output.length,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+  c.res.end(output)
+});
 R('GET','/api/plans',async c=>send(c.res,200,{plans:Object.entries(PLANS).map(([id,p])=>({id,...p})),demo:E.DEMO_PAYMENTS==='true'}));
 R('POST','/api/subscribe',async c=>{const u=need(c),d=await body(c.req),p=PLANS[d.plan];if(!p)throw bad('Unknown plan');
   if(E.DEMO_PAYMENTS==='true'){await run("insert into subs(user_id,plan,status,ends_at,amount,created_at) values(?,?,'active',?,?,?)",u.id,d.plan,await extend(u.id,p.days),0,now());return send(c.res,200,{demo:true})}
@@ -215,11 +235,26 @@ R('GET','/api/admin/stats',async c=>{adm(c);const [projects,users,enquiries,subs
   q("select count(distinct user_id) n from subs where status='active' and ends_at>?",now()),
   q("select coalesce(sum(amount),0) n from subs where status='active'")]);
   send(c.res,200,{projects:Number(projects.n),users:Number(users.n),enquiries:Number(enquiries.n),subscribers:Number(subscribers.n),revenue:Number(revenue.n)/100})});
-R('GET','/api/admin/projects',async c=>{adm(c);const rows=await qa('select * from projects order by id desc');
+R('GET','/api/admin/projects',async c=>{adm(c);const rows=await qa('select p.*,a.filename as archive_name from projects p left join project_archives a on a.project_id=p.id order by p.id desc');
   send(c.res,200,{projects:await Promise.all(rows.map(async p=>({...p,media:await media(p.id),demo_url:demoUrl(p.slug)})))})});
-R('POST','/api/admin/projects',async c=>{adm(c);const id=await save(0,await body(c.req)),p=await q('select slug from projects where id=? and published=1',id);if(p)void notifyIndexNow(['/project/'+p.slug]);send(c.res,200,{id})});
+R('POST','/api/admin/projects',async c=>{adm(c);const id=await save(0,await body(c.req)),p=await q('select slug,published from projects where id=?',id);if(p?.published)void notifyIndexNow(['/project/'+p.slug]);send(c.res,200,{id,slug:p?.slug})});
 R('PUT','/api/admin/projects/:id',async c=>{adm(c);if(!await q('select 1 from projects where id=?',c.p.id))throw bad('Not found',404);const id=await save(+c.p.id,await body(c.req)),p=await q('select slug from projects where id=?',id);if(p)void notifyIndexNow(['/project/'+p.slug]);send(c.res,200,{id})});
 R('DELETE','/api/admin/projects/:id',async c=>{adm(c);const p=await q('select slug from projects where id=?',c.p.id);await dropFiles(await qa('select file from media where project_id=?',c.p.id));await run('delete from media where project_id=?',c.p.id);await run('delete from projects where id=?',c.p.id);if(p)void notifyIndexNow(['/project/'+p.slug]);send(c.res,200,{ok:true})});
+R('PUT','/api/admin/projects/:id/archive',async c=>{
+  adm(c);const project=await q('select slug from projects where id=?',c.p.id);if(!project)throw bad('Project not found',404);
+  const type=(c.req.headers['content-type']||'').split(';')[0].trim().toLowerCase();
+  if(!['application/zip','application/x-zip-compressed','application/octet-stream'].includes(type))throw bad('Upload a ZIP archive',415);
+  const length=Number(c.req.headers['content-length']);
+  if(!Number.isSafeInteger(length)||length<22||length>MAX_ARCHIVE_BYTES)throw bad('ZIP must be between 22 bytes and 10 MB',413);
+  const archive=await binaryBody(c.req,MAX_ARCHIVE_BYTES);
+  if(archive.length!==length)throw bad('Upload size did not match declared content length');
+  const signature=archive.subarray(0,4).toString('hex');
+  if(!['504b0304','504b0506','504b0708'].includes(signature))throw bad('The uploaded file is not a ZIP archive',415);
+  const filename=`${slugify(project.slug)}-source.zip`;
+  try{await run('insert into project_archives(project_id,filename,archive_data,created_at) values(?,?,?,?) on conflict(project_id) do update set filename=excluded.filename,archive_data=excluded.archive_data,created_at=excluded.created_at',c.p.id,filename,archive,now())}
+  catch(error){console.error('Project ZIP could not be stored:',error.message);throw bad('Could not store the ZIP. Check database availability and storage quota, then retry.',503)}
+  send(c.res,200,{filename,bytes:archive.length})
+});
 R('POST','/api/admin/projects/:id/media',async c=>{adm(c);if(!await q('select 1 from projects where id=?',c.p.id))throw bad('Project not found',404);
   const type=(c.req.headers['content-type']||'').split(';')[0].trim().toLowerCase(),ext=MIME[type];if(!ext)throw bad('Allowed: JPG, PNG, WebP, GIF, MP4, WebM, MOV',415);
   const len=+c.req.headers['content-length']||0;if(!len||len>MAXMB*1048576)throw bad(`File too large (max ${MAXMB} MB)`,413);
