@@ -1,5 +1,27 @@
 const BODY=document.body,PAGE=BODY.dataset.page,HERO=BODY.hasAttribute('data-hero');
 let ME={user:null,sub:null};
+let SITE_SETTINGS={
+ brandName:'Eaglebytes',
+ footerDescription:'Web design, software, AI agents, automation and digital marketing for businesses of every kind.',
+ brandColor:'#c2410c',
+ socialLinks:[
+  {platform:'instagram',url:'https://www.instagram.com/eaglebytes/'},
+  {platform:'linkedin',url:'https://www.linkedin.com/company/eaglebytes/'},
+  {platform:'facebook',url:'https://www.facebook.com/eaglebytes/'},
+  {platform:'whatsapp',url:'https://wa.me/918910156533'}
+ ]
+};
+const SOCIAL_LABELS={instagram:'Instagram',linkedin:'LinkedIn',facebook:'Facebook',whatsapp:'WhatsApp',youtube:'YouTube',x:'X',tiktok:'TikTok',pinterest:'Pinterest'};
+const SOCIAL_ICON_SHAPES={
+ instagram:[['rect',{x:'3',y:'3',width:'18',height:'18',rx:'5'}],['circle',{cx:'12',cy:'12',r:'4'}],['circle',{cx:'18',cy:'6',r:'0.8',fill:'currentColor',stroke:'none'}]],
+ linkedin:[['path',{d:'M7 9v12M7 5v.01M11 21v-7a4 4 0 0 1 8 0v7M11 11v10'}]],
+ facebook:[['path',{d:'M14 8h4V4h-4a5 5 0 0 0-5 5v3H6v4h3v5h4v-5h4l1-4h-5V9a1 1 0 0 1 1-1z',fill:'currentColor',stroke:'none'}]],
+ whatsapp:[['path',{d:'M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4A8 8 0 1 1 20 11.5Z'}],['path',{d:'M9 9c.4 2.2 2 3.8 4.2 4.5l-1-1 2 .8-.2 1.5c-3.8.8-8.8-3.4-8.2-7.2L9.3 7l.8 2z'}]],
+ youtube:[['rect',{x:'3',y:'5',width:'18',height:'14',rx:'4'}],['path',{d:'m10 9 5 3-5 3z',fill:'currentColor',stroke:'none'}]],
+ x:[['path',{d:'M5 4h4.2l9.8 16h-4.2L5 4Zm0 16 6.4-7.1M12.6 9.1 19 4'}]],
+ tiktok:[['path',{d:'M14 4v10.2a3.2 3.2 0 1 1-3-3.2M14 4c.5 2.4 2.1 3.8 5 4'}]],
+ pinterest:[['path',{d:'M12 3a9 9 0 0 0-3.3 17.4c-.1-1.5 0-3.3.4-4.9l1.2-5s-.3-.6-.3-1.5c0-1.4.8-2.4 1.8-2.4.9 0 1.3.7 1.3 1.5 0 .9-.6 2.2-.9 3.5-.3 1 .5 1.8 1.5 1.8 1.8 0 3.1-2.3 3.1-5 0-2.1-1.4-3.7-4-3.7-2.9 0-4.7 2.2-4.7 4.6 0 .8.2 1.4.6 1.9.2.2.2.3.1.6l-.2.7c-.1.2-.3.3-.5.2-1.3-.5-1.9-1.9-1.9-3.5 0-2.6 2.2-5.8 6.8-5.8 3.6 0 6 2.6 6 5.4 0 3.7-2 6.5-5 6.5-1 0-2-.6-2.3-1.2l-.7 2.7c-.4 1.5-1.1 3-1.8 4.1A9 9 0 1 0 12 3Z',fill:'currentColor',stroke:'none'}]]
+};
 const SVC=[["Web","Website Design & Development","Sites that load fast and convert.","Custom, responsive websites and online stores, designed around your brand and built for speed, accessibility and search. You work directly with the people designing and building the site.",["UI/UX design and brand-led visual direction","Responsive builds for mobile, tablet and desktop","CMS setup so your team can edit content","E-commerce with payments, shipping and tax","Performance, accessibility and on-page SEO basics","Hosting, launch support and handover"]],
 ["Software development","CRM Development","One place for every customer.","A custom CRM shaped around your sales process instead of the other way round. Capture leads, track every conversation and never miss a follow-up, with reports your managers can trust.",["Lead capture from website, forms and campaigns","Pipelines, tasks and follow-up reminders","Quotes, invoices and document storage","Role-based access and activity history","Dashboards and exportable reports","Migration from spreadsheets or your current tool"]],
 ["Software development","Order Booking App","Take orders and bookings around the clock.","Web and mobile apps that let customers order, book and pay without a phone call, with an admin panel that keeps your team in control.",["Product, service or menu catalogue","Slot, capacity and availability management","Online payments including UPI and cards","SMS, WhatsApp and email confirmations","Customer accounts and order history","Admin dashboard with daily and monthly reports"]],
@@ -26,8 +48,9 @@ document.addEventListener('click',event=>{
  if(eventName)window.EaglebytesAnalytics?.track(eventName)
 });
 const closeDrop=()=>{dropEl.classList.remove('open');const b=document.getElementById('mb');b&&b.setAttribute('aria-expanded','false')};
+function brandLogo(variant='light'){return h('a',{class:'logo',href:'/'},SITE_SETTINGS.brandName==='Eaglebytes'?h('img',{src:variant==='dark'?'/eaglebytes-logo-dark.png':'/eaglebytes-logo-light.png',alt:'Eaglebytes'}):SITE_SETTINGS.brandName)}
 function drawNav(){const u=ME.user,L=[['/portfolio','Portfolio'],['/services','Services'],['/solutions','Solutions'],['/about','About'],['/pricing','Pricing']];
- navEl.replaceChildren(h('a',{class:'logo',href:'/'},'Eagle',h('b',0,'bytes')),
+ navEl.replaceChildren(brandLogo('light'),
   h('ul',0,L.map(([l,t])=>h('li',{class:'hp'},h('a',{href:l},t))),...(u?[h('li',{class:'hp'},h('a',{href:'/account'},'Account'))]:[]),h('li',0,h('a',{class:'btn sm',href:'/#start'},'Request a quote ↗'))),
   h('button',{class:'menu',id:'mb','aria-label':'Menu','aria-expanded':'false','aria-controls':'drop',onclick:()=>{const o=dropEl.classList.toggle('open');document.getElementById('mb').setAttribute('aria-expanded',o)}},'☰'));
  const R=[['/','Home'],...L.map(([l,t])=>[l,t]),...(u?[['/account','Account']]:[]),...(u?.role==='admin'?[['/admin','Admin']]:[])];
@@ -42,20 +65,18 @@ function drawMobileDock(){let dock=document.getElementById('mobile-dock');if(!do
   ['/services','Services',PAGE==='services',icon([['path',{d:'m12 3 1.7 6.2L20 11l-6.3 1.8L12 19l-1.7-6.2L4 11l6.3-1.8L12 3Z'}],['path',{d:'M19 15v5M16.5 17.5h5'}]])],
   ['/about','About',PAGE==='about',icon([['circle',{cx:'12',cy:'8',r:'3.5'}],['path',{d:'M4 21c.7-4 3.4-6 8-6s7.3 2 8 6'}]])]];
  dock.replaceChildren(...items.map(([href,label,current,image])=>h('a',{href,'aria-current':current?'page':false},image,h('span',0,label))))}
-function socialIcon(label,shapes){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
- for(const[tag,attrs]of shapes){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[name,value]of Object.entries(attrs))el.setAttribute(name,value);svg.append(el)}return h('a',{class:'social-link',href:label==='Instagram'?'https://www.instagram.com/eaglebytes/':label==='LinkedIn'?'https://www.linkedin.com/company/eaglebytes/':label==='Facebook'?'https://www.facebook.com/eaglebytes/':'https://wa.me/918910156533',target:'_blank',rel:'noopener noreferrer','aria-label':label},svg)}
+function socialIcon(link){const shapes=SOCIAL_ICON_SHAPES[link.platform],label=SOCIAL_LABELS[link.platform];if(!shapes||!label)return null;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+ for(const[tag,attrs]of shapes){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[name,value]of Object.entries(attrs))el.setAttribute(name,value);svg.append(el)}
+ return h('a',{class:'social-link',href:link.url,target:'_blank',rel:'noopener noreferrer','aria-label':label},svg)}
 function drawFoot(){footEl.replaceChildren(h('div',{class:'wrap'},
  h('div',{class:'foot'},
-  h('div',{class:'foot-brand'},h('a',{class:'logo',href:'/'},'Eagle',h('b',0,'bytes')),h('p',0,'Web design, software, AI agents, automation and digital marketing for businesses of every kind.'),
-   h('div',{class:'social-links','aria-label':'Social media'},
-    socialIcon('Instagram',[['rect',{x:'3',y:'3',width:'18',height:'18',rx:'5'}],['circle',{cx:'12',cy:'12',r:'4'}],['circle',{cx:'18',cy:'6',r:'0.8',fill:'currentColor',stroke:'none'}]]),
-    socialIcon('LinkedIn',[['path',{d:'M7 9v12M7 5v.01M11 21v-7a4 4 0 0 1 8 0v7M11 11v10'}]]),
-    socialIcon('Facebook',[['path',{d:'M14 8h4V4h-4a5 5 0 0 0-5 5v3H6v4h3v5h4v-5h4l1-4h-5V9a1 1 0 0 1 1-1z',fill:'currentColor',stroke:'none'}]]),
-    socialIcon('WhatsApp',[['path',{d:'M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4A8 8 0 1 1 20 11.5Z'}],['path',{d:'M9 9c.4 2.2 2 3.8 4.2 4.5l1-1 2 .8-.2 1.5c-3.8.8-8.8-3.4-8.2-7.2L9.3 7l.8 2z'}]]))),
+  h('div',{class:'foot-brand'},brandLogo('light'),h('p',0,SITE_SETTINGS.footerDescription),
+   SITE_SETTINGS.socialLinks.length&&h('div',{class:'social-links','aria-label':'Social media'},...SITE_SETTINGS.socialLinks.map(socialIcon))),
   h('div',{class:'foot-col'},h('h4',0,'Explore'),h('a',{href:'/portfolio'},'Portfolio'),h('a',{href:'/solutions'},'Solutions'),h('a',{href:'/about'},'About'),h('a',{href:'/pricing'},'Pricing'),h('a',{href:ME.user?'/account':'/login'},ME.user?'Account':'Log in'),ME.user?.role==='admin'&&h('a',{href:'/admin'},'Admin')),
   h('div',{class:'foot-col'},h('h4',0,'Services'),h('a',{href:'/services#svc-1'},'Website design'),h('a',{href:'/services#svc-2'},'CRM development'),h('a',{href:'/services#svc-3'},'Booking apps'),h('a',{href:'/services#svc-4'},'AI agents'),h('a',{href:'/services#svc-5'},'Automation'),h('a',{href:'/services#svc-6'},'Digital marketing'),h('a',{href:'/services#svc-7'},'SEO & SEM')),
   h('div',{class:'foot-col foot-contact'},h('h4',0,'Contact'),h('a',{class:'foot-cta',href:'/#start'},'Start a project ↗'),h('a',{href:'mailto:hello@eaglebytes.in'},'hello@eaglebytes.in'),h('a',{href:'tel:+918910156533'},'+91 89101 56533'),h('span',0,'Kolkata, West Bengal, India',h('br'),'Working worldwide'))),
- h('div',{class:'legal'},h('span',0,'© '+new Date().getFullYear()+' Eaglebytes Studio. All rights reserved.'),h('span',{class:'legal-links'},h('button',{class:'cookie-settings-link',type:'button',onclick:()=>showCookieSettings()},'Cookie settings'),h('a',{href:'/privacy-policy'},'Privacy Policy'),h('a',{href:'/terms-of-service'},'Terms of Service')))))}
+ h('div',{class:'legal'},h('span',0,'© '+new Date().getFullYear()+' '+SITE_SETTINGS.brandName+' Studio. All rights reserved.'),h('span',{class:'legal-links'},h('button',{class:'cookie-settings-link',type:'button',onclick:()=>showCookieSettings()},'Cookie settings'),h('a',{href:'/privacy-policy'},'Privacy Policy'),h('a',{href:'/terms-of-service'},'Terms of Service')))))}
 function drawCookieConsent(){
  const key='eaglebytes-cookie-consent-v1';let choice=null,storageMessage='';
  try{const saved=localStorage.getItem(key);if(saved){const value=JSON.parse(saved);if(value&&value.version===1&&typeof value.analytics==='boolean')choice=value.analytics;else storageMessage='Your saved cookie choice could not be read. Please choose again.'}}
@@ -196,6 +217,7 @@ async function subscribe(plan,btn,msg){if(!ME.user){location.href='/login';retur
   new Razorpay({key:o.key,order_id:o.order_id,amount:o.amount,currency:'INR',name:o.name,description:o.description,prefill:{email:o.email},
    handler:async r=>{try{await api('/subscribe/verify',{method:'POST',body:r});location.reload()}catch(e){msg.textContent=e.message}},modal:{ondismiss:()=>btn.disabled=false}}).open()
  }catch(e){msg.textContent=e.message;btn.disabled=false}}
-const ready=(async()=>{try{ME=await api('/me')}catch{}drawNav();drawMobileDock();drawFoot();drawCookieConsent();pos();addEventListener('scroll',pos,{passive:true});
+const ready=(async()=>{try{SITE_SETTINGS=await api('/site-settings');document.documentElement.style.setProperty('--blue',SITE_SETTINGS.brandColor)}catch(error){console.warn('Website branding settings could not be loaded:',error.message)}
+ try{ME=await api('/me')}catch{}drawNav();drawMobileDock();drawFoot();drawCookieConsent();pos();addEventListener('scroll',pos,{passive:true});
  if(PAGE==='service-detail')window.EaglebytesAnalytics?.track('service_view');
  if(PG[PAGE])try{await PG[PAGE]()}catch(e){app.replaceChildren(h('div',{class:'wrap empty'},e.message))}})();
