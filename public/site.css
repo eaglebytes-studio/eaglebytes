@@ -168,6 +168,7 @@ body[data-page="home"] #foot{border-top:0;margin-top:0;padding-top:40px;backgrou
  #mobile-dock a[aria-current="page"]{background:var(--soft);color:var(--blue)}
  #mobile-dock svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 }
+@media(max-width:700px) and (max-height:560px){.clc-showcase,.clc-project-carousel{min-height:100svh}}
 /* Portfolio cards */
 /* Industry solutions */
 body[data-page="solutions"] main.pg{padding-top:96px}

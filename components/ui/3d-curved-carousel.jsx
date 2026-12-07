@@ -77,7 +77,7 @@ const COMPONENT_CSS = `
 .clc-btn svg{width:18px;height:18px}
 .clc-fallback{position:absolute;left:50%;top:50%;width:min(62vw,360px);aspect-ratio:4/5;transform:translate(-50%,-50%);object-fit:cover;border-radius:14px;max-width:none}
 .clc-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-@media(max-width:640px){.clc-ctl{right:20px;bottom:calc(86px + env(safe-area-inset-bottom,0px))}}
+@media(max-width:700px){.clc-ctl{right:20px;bottom:calc(86px + env(safe-area-inset-bottom,0px))}}
 @media(prefers-reduced-motion:reduce){.clc-btn{transition:opacity .2s ease}}
 `;
 
