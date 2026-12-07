@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import HomeProjects from './HomeProjects';
 
 const VOID_ELEMENTS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
@@ -113,6 +114,9 @@ function createProps(node, key) {
 
 function renderNode(node, key) {
   if (typeof node === 'string') return node;
+  if (node.tag === 'section' && node.attrs?.id === 'work') {
+    return createElement(HomeProjects, { key });
+  }
 
   const tag = ELEMENT_NAMES[node.tag] || node.tag;
   const props = createProps(node, key);

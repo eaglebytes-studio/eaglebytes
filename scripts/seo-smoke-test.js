@@ -95,6 +95,11 @@ const stopChild=async child=>{
   assert.equal(missingVercelSecret.status,0,'missing Vercel configuration must throw without terminating the serverless worker');
   assert.match(missingVercelSecret.stdout,/Set JWT_SECRET/);
   const serviceData=JSON.parse(fs.readFileSync(path.join(root,'service-pages.json'),'utf8'));
+  const staticSitemap=fs.readFileSync(path.join(root,'public','sitemap.xml'),'utf8');
+  const staticSitemapPaths=new Set([...staticSitemap.matchAll(/<loc>https:\/\/www\.eaglebytes\.in(\/[^<]*)?<\/loc>/g)].map(match=>match[1]||'/'));
+  for(const route of ['/','/about','/services','/solutions','/portfolio','/pricing','/privacy-policy','/terms-of-service',...serviceData.pages.map(service=>`/services/${service.slug}`)]){
+    assert.ok(staticSitemapPaths.has(route),`checked-in sitemap should include ${route}`);
+  }
   serviceGenerator.validate();
   const escapedService=serviceGenerator.render({...serviceData.pages[0],intro:'<script>alert("x")</script>'});
   assert.doesNotMatch(escapedService,/<script>alert/,'service content must not inject executable markup');

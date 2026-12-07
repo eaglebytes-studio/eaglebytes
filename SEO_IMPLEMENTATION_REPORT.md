@@ -34,6 +34,8 @@ Render deployed commit `7287382` from `deploy/render-neon-r2`; the Render dashbo
 
 One initial browser request during the rollout returned Render 502 while the deployment was still in progress; the subsequent browser reload returned HTTP 200 and rendered all specialist links. This was transient during rollout; no broader cause is inferred. Prior user-provided reports said Google Live URL inspection passed and Bing Live URL inspection still reported a robots.txt block. The Bing issue remains unresolved until Bing's own Live URL Inspection succeeds. A simulated crawler user-agent is not evidence of a verified crawler.
 
+**Live spot check (7 December 2026):** `/robots.txt` remains available and points to the canonical sitemap. The live `/sitemap.xml`, however, returned only eight general site URLs and omitted all 13 public service URLs. The checked-in `public/sitemap.xml` has been updated and `npm run test:seo` now checks that static sitemap against all expected public routes. This correction is local and is not live until deployed; verify the production sitemap after deployment. Search rankings cannot be confirmed from an HTTP check and require Search Console performance data. A `meta keywords` tag was not added because Google does not use it for web ranking.
+
 Before calling this complete in production:
 
 1. Deploy through the existing approved Render workflow after reviewing the diff.
