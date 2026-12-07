@@ -5,7 +5,7 @@
 ## Before deployment
 
 - [ ] Review the complete source/content diff and confirm every service, location, capability and contact detail is accurate.
-- [ ] Run `npm run generate:service-pages`; confirm 13 generated pages and `/services` no-script links.
+- [ ] Run `npm run validate:service-pages`; confirm the 13 service routes and `/services` links pass `npm run test:seo`.
 - [ ] Run `npm run test:seo` and the Node syntax checks recorded in `SEO_IMPLEMENTATION_REPORT.md`.
 - [ ] Confirm no `.env`, credentials, database snapshots or user data are in the release.
 - [ ] Confirm existing Render environment variables are unchanged; do not print secret values.

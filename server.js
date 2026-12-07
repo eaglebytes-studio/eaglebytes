@@ -3,20 +3,56 @@ const http=require('http'),fs=require('fs'),path=require('path'),crypto=require(
 const zlib=require('zlib');
 const {DatabaseSync}=require('node:sqlite'),{pipeline}=require('stream/promises'),{Transform}=require('stream');
 const {Pool}=require('pg');
-const {S3Client,PutObjectCommand,DeleteObjectCommand}=require('@aws-sdk/client-s3');
+const {S3Client,PutObjectCommand,DeleteObjectCommand,HeadObjectCommand,GetObjectCommand}=require('@aws-sdk/client-s3');
+const {getSignedUrl}=require('@aws-sdk/s3-request-presigner');
 const E=process.env,PORT=+E.PORT||3000,SECRET=E.JWT_SECRET||'',MAXMB=+E.MAX_UPLOAD_MB||300,MAX_ARCHIVE_BYTES=10*1024*1024;
-if(SECRET.length<24){console.error('Set JWT_SECRET (24+ characters) in .env');process.exit(1)}
+function startupFailure(message){if(E.VERCEL==='1')throw new Error(message);console.error(message);process.exit(1)}
+if(SECRET.length<24)startupFailure('Set JWT_SECRET (24+ characters) in .env');
 const ROOT=__dirname,UP=path.join(ROOT,'uploads'),PUB=path.join(ROOT,'public');
 const GTM_ID=/^GTM-[A-Z0-9]+$/.test(E.GTM_ID||'')?(E.GTM_ID||''):'GTM-T7KT6JZ8';
 const SITE_URL='https://www.eaglebytes.in';
+const SOCIAL_PLATFORMS={
+  instagram:['Instagram','instagram.com'],
+  linkedin:['LinkedIn','linkedin.com'],
+  facebook:['Facebook','facebook.com'],
+  whatsapp:['WhatsApp','wa.me','whatsapp.com'],
+  youtube:['YouTube','youtube.com','youtu.be'],
+  x:['X','x.com','twitter.com'],
+  tiktok:['TikTok','tiktok.com'],
+  pinterest:['Pinterest','pinterest.com']
+};
+const DEFAULT_SITE_SETTINGS={
+  brandName:'Eaglebytes',
+  footerDescription:'Web design, software, AI agents, automation and digital marketing for businesses of every kind.',
+  brandColor:'#c2410c',
+  socialLinks:[
+    {platform:'instagram',url:'https://www.instagram.com/eaglebytes/'},
+    {platform:'linkedin',url:'https://www.linkedin.com/company/eaglebytes/'},
+    {platform:'facebook',url:'https://www.facebook.com/eaglebytes/'},
+    {platform:'whatsapp',url:'https://wa.me/918910156533'}
+  ]
+};
 const ROBOTS_TXT=fs.readFileSync(path.join(PUB,'robots.txt'),'utf8');
 const PUBLIC_PROJECT_FALLBACK=JSON.parse(fs.readFileSync(path.join(ROOT,'published-projects-fallback.json'),'utf8'));
 if(!Array.isArray(PUBLIC_PROJECT_FALLBACK))throw new Error('Published project fallback must be an array');
+const SITE_PAGE_DATA=JSON.parse(fs.readFileSync(path.join(ROOT,'content','site-pages.json'),'utf8'));
+if(!SITE_PAGE_DATA.home||!SITE_PAGE_DATA.services||!SITE_PAGE_DATA.project)throw new Error('Unsupported site-page data format');
 const SERVICE_PAGE_DATA=JSON.parse(fs.readFileSync(path.join(ROOT,'service-pages.json'),'utf8'));
 if(SERVICE_PAGE_DATA.version!==1||!Array.isArray(SERVICE_PAGE_DATA.pages))throw new Error('Unsupported service-page data format');
 const SERVICE_PAGES=new Map(SERVICE_PAGE_DATA.pages.map(page=>[page.slug,page]));
 if(SERVICE_PAGES.size!==SERVICE_PAGE_DATA.pages.length)throw new Error('Duplicate service-page slug');
-fs.mkdirSync(UP,{recursive:true});
+const SERVICE_PAGE_RENDERER=require('./scripts/generate-service-pages.js');
+const DEMO_CONTENT_DIR=path.join(ROOT,'app','demo','content');
+const DEMO_PAGES=new Map(fs.readdirSync(DEMO_CONTENT_DIR)
+  .filter(name=>name.endsWith('.json'))
+  .map(name=>{
+    const page=JSON.parse(fs.readFileSync(path.join(DEMO_CONTENT_DIR,name),'utf8'));
+    const slug=path.basename(name,'.json');
+    if(page.slug!==slug||!Array.isArray(page.children)||!Array.isArray(page.styles)||!Array.isArray(page.scripts))throw new Error(`Invalid demo page data: ${name}`);
+    return[slug,{...page,file:path.join(DEMO_CONTENT_DIR,name)}]
+  }));
+if(!DEMO_PAGES.size)throw new Error('No converted demo page data found');
+if(E.VERCEL!=='1')fs.mkdirSync(UP,{recursive:true});
 const MEDIA_VARIANT_MANIFEST=path.join(PUB,'media','optimized','manifest.json');
 let optimizedMedia={};
 if(fs.existsSync(MEDIA_VARIANT_MANIFEST)){
@@ -32,36 +68,50 @@ if(fs.existsSync(DEMO_POSTER_MANIFEST)){
   demoPosters=manifest.posters
 }
 const pool=E.DATABASE_URL?new Pool({connectionString:E.DATABASE_URL,max:5}):null;
+if(E.VERCEL==='1'&&!pool)throw new Error('Vercel requires DATABASE_URL to use persistent PostgreSQL storage');
 const db=pool?null:new DatabaseSync(path.join(ROOT,'data.db'));
 let databaseInitializationComplete=!pool;
 const STORAGE_KEYS=['AWS_ENDPOINT_URL_S3','AWS_REGION','AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','MEDIA_BUCKET','MEDIA_PUBLIC_URL'];
 const hasStorage=STORAGE_KEYS.some(k=>E[k]);
-if(hasStorage&&STORAGE_KEYS.some(k=>!E[k])){console.error('Set all Neon Object Storage variables: '+STORAGE_KEYS.join(', '));process.exit(1)}
-if(pool&&!hasStorage){console.error('DATABASE_URL requires Neon Object Storage configuration; Render has no persistent local uploads directory');process.exit(1)}
+if(E.VERCEL==='1'&&!hasStorage)throw new Error('Vercel requires S3-compatible object storage for persistent media');
+if(hasStorage&&STORAGE_KEYS.some(k=>!E[k])){
+  startupFailure('Set all Neon Object Storage variables: '+STORAGE_KEYS.join(', '))
+}
+if(pool&&!hasStorage)startupFailure('DATABASE_URL requires Neon Object Storage configuration; Render has no persistent local uploads directory');
 let MEDIA_PUBLIC_URL='';
 if(hasStorage){try{const endpoint=new URL(E.AWS_ENDPOINT_URL_S3),publicUrl=new URL(E.MEDIA_PUBLIC_URL);
   if(endpoint.protocol!=='https:'||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||
     publicUrl.protocol!=='https:'||publicUrl.username||publicUrl.password||publicUrl.search||publicUrl.hash||
     publicUrl.pathname.replace(/\/+$/,'').split('/').pop()!==E.MEDIA_BUCKET)throw new Error();
   MEDIA_PUBLIC_URL=publicUrl.toString().replace(/\/+$/,'')
-}catch{console.error('AWS_ENDPOINT_URL_S3 and MEDIA_PUBLIC_URL must be valid HTTPS URLs');process.exit(1)}}
+}catch{startupFailure('AWS_ENDPOINT_URL_S3 and MEDIA_PUBLIC_URL must be valid HTTPS URLs')}}
 const storage=hasStorage?new S3Client({region:E.AWS_REGION,endpoint:E.AWS_ENDPOINT_URL_S3,forcePathStyle:true,requestChecksumCalculation:'WHEN_REQUIRED',credentials:{accessKeyId:E.AWS_ACCESS_KEY_ID,secretAccessKey:E.AWS_SECRET_ACCESS_KEY}}):null;
+const PRIVATE_MEDIA_BUCKET=E.PRIVATE_MEDIA_BUCKET||'';
+if(E.VERCEL==='1'&&(!PRIVATE_MEDIA_BUCKET||PRIVATE_MEDIA_BUCKET===E.MEDIA_BUCKET))throw new Error('Vercel requires a separate private S3 bucket for subscriber project archives');
 const SQLITE_SCHEMA=`pragma journal_mode=WAL;pragma foreign_keys=on;
 create table if not exists users(id integer primary key,email text unique not null,name text,hash text not null,role text default 'user',created_at text);
 create table if not exists projects(id integer primary key,slug text unique not null,title text not null,category text,summary text,description text,live_url text,source_code text,prompt text,published integer default 1,created_at text);
-create table if not exists project_archives(id integer primary key,project_id integer unique not null references projects(id) on delete cascade,filename text not null,archive_data blob not null,created_at text not null);
+create table if not exists project_archives(id integer primary key,project_id integer unique not null references projects(id) on delete cascade,filename text not null,archive_data blob not null,storage_key text,created_at text not null);
 create table if not exists media(id integer primary key,project_id integer not null references projects(id) on delete cascade,kind text not null,file text not null,pos integer default 0);
 create table if not exists subs(id integer primary key,user_id integer not null,plan text,status text,ends_at text,order_id text,payment_id text,amount integer,created_at text);
-create table if not exists enquiries(id integer primary key,name text,email text,phone text,website text,services text,budget text,timeline text,message text,created_at text);`;
+create table if not exists enquiries(id integer primary key,name text,email text,phone text,website text,services text,budget text,timeline text,message text,created_at text);
+create table if not exists site_settings(id integer primary key check(id=1),data text not null,updated_at text not null);`;
 const POSTGRES_SCHEMA=`create table if not exists users(id serial primary key,email text unique not null,name text,hash text not null,role text default 'user',created_at text);
 create table if not exists projects(id serial primary key,slug text unique not null,title text not null,category text,summary text,description text,live_url text,source_code text,prompt text,published integer default 1,featured integer default 1,sort integer default 0,created_at text);
-create table if not exists project_archives(id serial primary key,project_id integer unique not null references projects(id) on delete cascade,filename text not null,archive_data bytea not null,created_at text not null);
+create table if not exists project_archives(id serial primary key,project_id integer unique not null references projects(id) on delete cascade,filename text not null,archive_data bytea not null,storage_key text,created_at text not null);
 create table if not exists media(id serial primary key,project_id integer not null references projects(id) on delete cascade,kind text not null,file text not null,pos integer default 0);
 create table if not exists subs(id serial primary key,user_id integer not null,plan text,status text,ends_at text,order_id text,payment_id text,amount integer,created_at text);
 create table if not exists enquiries(id serial primary key,name text,email text,phone text,website text,services text,budget text,timeline text,message text,created_at text);
+create table if not exists site_settings(id integer primary key check(id=1),data text not null,updated_at text not null);
 alter table projects add column if not exists featured integer default 1;
-alter table projects add column if not exists sort integer default 0;`;
-async function initDb(){if(pool){await pool.query(POSTGRES_SCHEMA);return}db.exec(SQLITE_SCHEMA);for(const c of ['featured integer default 1','sort integer default 0'])try{db.exec('alter table projects add column '+c)}catch{}}
+alter table projects add column if not exists sort integer default 0;
+alter table project_archives add column if not exists storage_key text;`;
+async function initDb(){
+  if(pool){await pool.query(POSTGRES_SCHEMA);return}
+  db.exec(SQLITE_SCHEMA);
+  for(const column of ['featured integer default 1','sort integer default 0'])try{db.exec('alter table projects add column '+column)}catch{}
+  try{db.exec('alter table project_archives add column storage_key text')}catch{}
+}
 const pgSql=s=>{let i=0;return s.replace(/\?/g,()=>`$${++i}`)};
 async function q(s,...a){if(pool)return(await pool.query(pgSql(s),a)).rows[0];return db.prepare(s).get(...a)}
 async function qa(s,...a){if(pool)return(await pool.query(pgSql(s),a)).rows;return db.prepare(s).all(...a)}
@@ -69,6 +119,7 @@ async function run(s,...a){if(pool){const insert=/^\s*insert\b/i.test(s),r=await
 const now=()=>new Date().toISOString();
 const PLANS={monthly:{label:'Monthly',days:30,amount:Math.round((+E.PRICE_MONTHLY||499)*100)},yearly:{label:'Yearly',days:365,amount:Math.round((+E.PRICE_YEARLY||4999)*100)}};
 const MIME={'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif','video/mp4':'.mp4','video/webm':'.webm','video/quicktime':'.mov'};
+const MIME_BY_EXT=Object.fromEntries(Object.entries(MIME).map(([type,extension])=>[extension,type]));
 const MT={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.xml':'application/xml; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2','.mp3':'audio/mpeg','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime'};
 const MEDIA_ORIGIN=MEDIA_PUBLIC_URL?new URL(MEDIA_PUBLIC_URL).origin:'';
 const CSP=`default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: ${MEDIA_ORIGIN} https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com; media-src 'self' blob: ${MEDIA_ORIGIN}; connect-src 'self' https://*.razorpay.com https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com; frame-src https://api.razorpay.com https://www.googletagmanager.com; object-src 'none'; base-uri 'self'; form-action 'self'`;
@@ -86,6 +137,30 @@ document.addEventListener('DOMContentLoaded',function(){scan(document.documentEl
 })();</script>`;
 /* helpers */
 const bad=(m,s=400)=>{const e=new Error(m);e.status=s;return e};
+function validateSiteSettings(data){
+  if(!data||typeof data!=='object'||Array.isArray(data))throw bad('Invalid website settings');
+  const brandName=String(data.brandName??'').trim(),footerDescription=String(data.footerDescription??'').trim(),brandColor=String(data.brandColor??'').trim();
+  if(!brandName||brandName.length>80)throw bad('Brand name must be between 1 and 80 characters');
+  if(footerDescription.length>300)throw bad('Footer description must be 300 characters or fewer');
+  if(!/^#[\da-f]{6}$/i.test(brandColor))throw bad('Choose a valid 6-digit brand color');
+  if(!Array.isArray(data.socialLinks)||data.socialLinks.length>12)throw bad('Add no more than 12 social links');
+  const seen=new Set(),socialLinks=data.socialLinks.map(link=>{
+    const platform=String(link?.platform??'').trim().toLowerCase(),rawUrl=String(link?.url??'').trim(),config=Object.hasOwn(SOCIAL_PLATFORMS,platform)?SOCIAL_PLATFORMS[platform]:null;
+    if(!config)throw bad('Choose a supported social platform');
+    if(seen.has(platform))throw bad('Each social platform can only be added once');
+    seen.add(platform);
+    if(rawUrl.length>500)throw bad('Social link URLs must be 500 characters or fewer');
+    let url;
+    try{url=new URL(rawUrl)}catch{throw bad(`Enter a valid ${config[0]} URL`)}
+    if(url.protocol!=='https:'||url.username||url.password||!config.slice(1).some(host=>url.hostname===host||url.hostname.endsWith('.'+host)))throw bad(`Enter a valid HTTPS ${config[0]} URL`);
+    return{platform,url:url.toString()}
+  });
+  return{brandName,footerDescription,brandColor,socialLinks}
+}
+async function readSiteSettings(){
+  const row=await q('select data from site_settings where id=1');
+  return row?validateSiteSettings(JSON.parse(row.data)):{...DEFAULT_SITE_SETTINGS,socialLinks:DEFAULT_SITE_SETTINGS.socialLinks.map(link=>({...link}))}
+}
 const send=(res,c,o)=>{res.writeHead(c,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(o))};
 const SEO_DIAGNOSTIC_PATHS=new Set(['/','/robots.txt','/sitemap.xml']);
 function logSeoRequest(req,res,pathname,hostname){
@@ -125,7 +200,7 @@ function withOptimizedMedia(item){
 }
 const media=id=>qa('select id,kind,file from media where project_id=? order by pos,id',id).then(rows=>rows.map(withOptimizedMedia));
 const demoSlug=slug=>slug==='velluto-soft-serve'?'velluto':slug;
-const demoUrl=slug=>{const demo=demoSlug(slug);return fs.existsSync(path.join(PUB,'demo',demo,'index.html'))?`/demo/${demo}/`:null};
+const demoUrl=slug=>{const demo=demoSlug(slug);return DEMO_PAGES.has(demo)?`/demo/${demo}`:null};
 const demoCoverImages={'velluto-soft-serve':'/demo/velluto/media/p-choco.jpg',tavola:'/demo/tavola/dishes/dish-01.webp'};
 const demoCoverUrl=slug=>{
   const demo=demoSlug(slug);
@@ -196,8 +271,14 @@ R('GET','/api/projects/:slug/download/:kind',async c=>{
   if(c.p.kind==='source'&&p.source_code){content=p.source_code;filename=`${safeSlug}-source-code.txt`;type='text/plain; charset=utf-8'}
   else if(c.p.kind==='prompt'&&p.prompt){content=p.prompt;filename=`${safeSlug}-prompt.txt`;type='text/plain; charset=utf-8'}
   else if(c.p.kind==='archive'){
-    const archive=await q('select archive_data from project_archives where project_id=?',p.id);
+    const archive=await q('select archive_data,storage_key from project_archives where project_id=?',p.id);
     if(!archive)throw bad('Project ZIP not found',404);
+    if(archive.storage_key){
+      if(!storage||!PRIVATE_MEDIA_BUCKET)throw bad('Project ZIP storage is not configured',503);
+      const location=await getSignedUrl(storage,new GetObjectCommand({Bucket:PRIVATE_MEDIA_BUCKET,Key:archive.storage_key,ResponseContentDisposition:`attachment; filename="${safeSlug}-source.zip"`,ResponseCacheControl:'private, no-store'}),{expiresIn:300});
+      c.res.writeHead(302,{'Location':location,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+      return c.res.end()
+    }
     content=archive.archive_data;filename=`${safeSlug}-source.zip`;type='application/zip'
   }else throw bad('Project download not found',404);
   const output=Buffer.isBuffer(content)?content:content instanceof Uint8Array?Buffer.from(content):Buffer.from(String(content),'utf8');
@@ -228,6 +309,11 @@ R('POST','/api/contact',async c=>{limit(c.req);const d=await body(c.req),s=x=>St
   }
   send(c.res,200,{ok:true})});
 /* admin */
+R('GET','/api/site-settings',async c=>send(c.res,200,await readSiteSettings()));
+R('GET','/api/admin/site-settings',async c=>{adm(c);send(c.res,200,await readSiteSettings())});
+R('PUT','/api/admin/site-settings',async c=>{adm(c);const settings=validateSiteSettings(await body(c.req));
+  await run('insert into site_settings(id,data,updated_at) values(1,?,?) on conflict(id) do update set data=excluded.data,updated_at=excluded.updated_at',JSON.stringify(settings),now());
+  send(c.res,200,settings)});
 R('GET','/api/admin/enquiries',async c=>{adm(c);send(c.res,200,{enquiries:await qa('select * from enquiries order by id desc')})});
 R('DELETE','/api/admin/enquiries/:id',async c=>{adm(c);await run('delete from enquiries where id=?',c.p.id);send(c.res,200,{ok:true})});
 R('GET','/api/admin/stats',async c=>{adm(c);const [projects,users,enquiries,subscribers,revenue]=await Promise.all([
@@ -239,7 +325,56 @@ R('GET','/api/admin/projects',async c=>{adm(c);const rows=await qa('select p.*,a
   send(c.res,200,{projects:await Promise.all(rows.map(async p=>({...p,media:await media(p.id),demo_url:demoUrl(p.slug)})))})});
 R('POST','/api/admin/projects',async c=>{adm(c);const id=await save(0,await body(c.req)),p=await q('select slug,published from projects where id=?',id);if(p?.published)void notifyIndexNow(['/project/'+p.slug]);send(c.res,200,{id,slug:p?.slug})});
 R('PUT','/api/admin/projects/:id',async c=>{adm(c);if(!await q('select 1 from projects where id=?',c.p.id))throw bad('Not found',404);const id=await save(+c.p.id,await body(c.req)),p=await q('select slug from projects where id=?',id);if(p)void notifyIndexNow(['/project/'+p.slug]);send(c.res,200,{id})});
-R('DELETE','/api/admin/projects/:id',async c=>{adm(c);const p=await q('select slug from projects where id=?',c.p.id);await dropFiles(await qa('select file from media where project_id=?',c.p.id));await run('delete from media where project_id=?',c.p.id);await run('delete from projects where id=?',c.p.id);if(p)void notifyIndexNow(['/project/'+p.slug]);send(c.res,200,{ok:true})});
+R('DELETE','/api/admin/projects/:id',async c=>{adm(c);const p=await q('select slug from projects where id=?',c.p.id),archive=await q('select storage_key from project_archives where project_id=?',c.p.id);await dropFiles(await qa('select file from media where project_id=?',c.p.id));if(archive?.storage_key){if(!storage||!PRIVATE_MEDIA_BUCKET)throw bad('Private archive storage is not configured',503);await storage.send(new DeleteObjectCommand({Bucket:PRIVATE_MEDIA_BUCKET,Key:archive.storage_key}))}await run('delete from media where project_id=?',c.p.id);await run('delete from projects where id=?',c.p.id);if(p)void notifyIndexNow(['/project/'+p.slug]);send(c.res,200,{ok:true})});
+R('POST','/api/admin/projects/:id/media/upload-url',async c=>{
+  adm(c);if(!storage)return send(c.res,501,{error:'Direct uploads are not configured'});
+  if(!await q('select 1 from projects where id=?',c.p.id))throw bad('Project not found',404);
+  const d=await body(c.req),type=String(d.contentType||'').trim().toLowerCase(),extension=MIME[type],size=Number(d.size);
+  if(!extension)throw bad('Allowed: JPG, PNG, WebP, GIF, MP4, WebM, MOV',415);
+  if(!Number.isSafeInteger(size)||size<1||size>MAXMB*1048576)throw bad(`File too large (max ${MAXMB} MB)`,413);
+  const file=crypto.randomBytes(12).toString('hex')+extension;
+  const uploadUrl=await getSignedUrl(storage,new PutObjectCommand({Bucket:E.MEDIA_BUCKET,Key:file,ContentType:type,ContentLength:size,CacheControl:'public, max-age=31536000, immutable'}),{expiresIn:600});
+  send(c.res,200,{file,uploadUrl})
+});
+R('POST','/api/admin/projects/:id/media/complete',async c=>{
+  adm(c);if(!storage)throw bad('Direct uploads are not configured',503);
+  if(!await q('select 1 from projects where id=?',c.p.id))throw bad('Project not found',404);
+  const d=await body(c.req),file=String(d.file||''),extension=/\.([a-z0-9]+)$/i.exec(file)?.[0]?.toLowerCase(),type=MIME_BY_EXT[extension];
+  if(!/^[a-f0-9]{24}\.[a-z0-9]+$/i.test(file)||!type)throw bad('Invalid uploaded file',400);
+  let uploaded;
+  try{uploaded=await storage.send(new HeadObjectCommand({Bucket:E.MEDIA_BUCKET,Key:file}))}
+  catch(error){if(error.name==='NotFound'||error.$metadata?.httpStatusCode===404)throw bad('Upload the media file before completing it',400);throw error}
+  if(!Number.isSafeInteger(uploaded.ContentLength)||uploaded.ContentLength<1||uploaded.ContentLength>MAXMB*1048576||uploaded.ContentType!==type)throw bad('Uploaded media failed validation',400);
+  const result=await run('insert into media(project_id,kind,file) values(?,?,?)',c.p.id,type.startsWith('video')?'video':'image',file);
+  send(c.res,200,{id:Number(result.lastInsertRowid),file})
+});
+R('POST','/api/admin/projects/:id/archive/upload-url',async c=>{
+  adm(c);if(!storage||!PRIVATE_MEDIA_BUCKET)return send(c.res,501,{error:'Private archive storage is not configured'});
+  const project=await q('select slug from projects where id=?',c.p.id);if(!project)throw bad('Project not found',404);
+  const size=Number((await body(c.req)).size);
+  if(!Number.isSafeInteger(size)||size<22||size>MAX_ARCHIVE_BYTES)throw bad('ZIP must be between 22 bytes and 10 MB',413);
+  const key=`archives/${crypto.randomBytes(24).toString('hex')}.zip`;
+  const uploadUrl=await getSignedUrl(storage,new PutObjectCommand({Bucket:PRIVATE_MEDIA_BUCKET,Key:key,ContentType:'application/zip',ContentLength:size,CacheControl:'private, no-store'}),{expiresIn:600});
+  send(c.res,200,{key,uploadUrl})
+});
+R('POST','/api/admin/projects/:id/archive/complete',async c=>{
+  adm(c);if(!storage||!PRIVATE_MEDIA_BUCKET)throw bad('Private archive storage is not configured',503);
+  const project=await q('select slug from projects where id=?',c.p.id);if(!project)throw bad('Project not found',404);
+  const d=await body(c.req),key=String(d.key||'');
+  if(!/^archives\/[a-f0-9]{48}\.zip$/i.test(key))throw bad('Invalid uploaded ZIP',400);
+  let uploaded;
+  try{uploaded=await storage.send(new HeadObjectCommand({Bucket:PRIVATE_MEDIA_BUCKET,Key:key}))}
+  catch(error){if(error.name==='NotFound'||error.$metadata?.httpStatusCode===404)throw bad('Upload the ZIP before completing it',400);throw error}
+  if(!Number.isSafeInteger(uploaded.ContentLength)||uploaded.ContentLength<22||uploaded.ContentLength>MAX_ARCHIVE_BYTES||uploaded.ContentType!=='application/zip')throw bad('Uploaded ZIP failed validation',400);
+  const firstBytes=await storage.send(new GetObjectCommand({Bucket:PRIVATE_MEDIA_BUCKET,Key:key,Range:'bytes=0-3'}));
+  const signature=Buffer.from(await firstBytes.Body.transformToByteArray()).subarray(0,4).toString('hex');
+  if(!['504b0304','504b0506','504b0708'].includes(signature))throw bad('The uploaded file is not a ZIP archive',415);
+  const filename=`${slugify(project.slug)}-source.zip`,existing=await q('select storage_key from project_archives where project_id=?',c.p.id);
+  try{await run('insert into project_archives(project_id,filename,archive_data,storage_key,created_at) values(?,?,?,?,?) on conflict(project_id) do update set filename=excluded.filename,archive_data=excluded.archive_data,storage_key=excluded.storage_key,created_at=excluded.created_at',c.p.id,filename,Buffer.alloc(0),key,now())}
+  catch(error){console.error('Project ZIP reference could not be stored:',error.message);throw bad('Could not store the ZIP reference. Check database availability and retry.',503)}
+  if(existing?.storage_key&&existing.storage_key!==key)await storage.send(new DeleteObjectCommand({Bucket:PRIVATE_MEDIA_BUCKET,Key:existing.storage_key}));
+  send(c.res,200,{filename,bytes:uploaded.ContentLength})
+});
 R('PUT','/api/admin/projects/:id/archive',async c=>{
   adm(c);const project=await q('select slug from projects where id=?',c.p.id);if(!project)throw bad('Project not found',404);
   const type=(c.req.headers['content-type']||'').split(';')[0].trim().toLowerCase();
@@ -251,8 +386,10 @@ R('PUT','/api/admin/projects/:id/archive',async c=>{
   const signature=archive.subarray(0,4).toString('hex');
   if(!['504b0304','504b0506','504b0708'].includes(signature))throw bad('The uploaded file is not a ZIP archive',415);
   const filename=`${slugify(project.slug)}-source.zip`;
-  try{await run('insert into project_archives(project_id,filename,archive_data,created_at) values(?,?,?,?) on conflict(project_id) do update set filename=excluded.filename,archive_data=excluded.archive_data,created_at=excluded.created_at',c.p.id,filename,archive,now())}
+  const existing=await q('select storage_key from project_archives where project_id=?',c.p.id);
+  try{await run('insert into project_archives(project_id,filename,archive_data,storage_key,created_at) values(?,?,?,null,?) on conflict(project_id) do update set filename=excluded.filename,archive_data=excluded.archive_data,storage_key=null,created_at=excluded.created_at',c.p.id,filename,archive,now())}
   catch(error){console.error('Project ZIP could not be stored:',error.message);throw bad('Could not store the ZIP. Check database availability and storage quota, then retry.',503)}
+  if(existing?.storage_key&&storage&&PRIVATE_MEDIA_BUCKET)await storage.send(new DeleteObjectCommand({Bucket:PRIVATE_MEDIA_BUCKET,Key:existing.storage_key}));
   send(c.res,200,{filename,bytes:archive.length})
 });
 R('POST','/api/admin/projects/:id/media',async c=>{adm(c);if(!await q('select 1 from projects where id=?',c.p.id))throw bad('Project not found',404);
@@ -271,26 +408,78 @@ R('POST','/api/admin/users/:id/grant',async c=>{adm(c);const d=await body(c.req)
 R('POST','/api/admin/users/:id/revoke',async c=>{adm(c);await run("update subs set status='revoked' where user_id=? and status='active'",c.p.id);send(c.res,200,{ok:true})});
 /* static */
 const PUBLIC_STATIC_PAGES=[
-  {path:'/',file:'index.html',changefreq:'weekly',priority:'1.0'},
-  {path:'/about',file:'about.html',changefreq:'monthly',priority:'0.8'},
-  {path:'/services',file:'services.html',changefreq:'monthly',priority:'0.9'},
-  {path:'/solutions',file:'solutions.html',changefreq:'monthly',priority:'0.9'},
-  {path:'/portfolio',file:'portfolio.html',changefreq:'weekly',priority:'0.9'},
-  {path:'/pricing',file:'pricing.html',changefreq:'monthly',priority:'0.7'},
-  {path:'/privacy-policy',file:'privacy-policy.html',changefreq:'yearly',priority:'0.3'},
-  {path:'/terms-of-service',file:'terms-of-service.html',changefreq:'yearly',priority:'0.3'}
+  {path:'/',source:path.join(ROOT,'content','site-pages.json'),changefreq:'weekly',priority:'1.0'},
+  {path:'/about',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.8'},
+  {path:'/services',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.9'},
+  {path:'/solutions',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.9'},
+  {path:'/portfolio',source:path.join(ROOT,'content','site-pages.json'),changefreq:'weekly',priority:'0.9'},
+  {path:'/pricing',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.7'},
+  {path:'/privacy-policy',source:path.join(ROOT,'content','site-pages.json'),changefreq:'yearly',priority:'0.3'},
+  {path:'/terms-of-service',source:path.join(ROOT,'content','site-pages.json'),changefreq:'yearly',priority:'0.3'}
 ];
 PUBLIC_STATIC_PAGES.push(...[...SERVICE_PAGES.values()].map(page=>({
-  path:`/services/${page.slug}`,file:path.join('services',`${page.slug}.html`),changefreq:'monthly',priority:'0.8'
+  path:`/services/${page.slug}`,source:path.join(ROOT,'service-pages.json'),changefreq:'monthly',priority:'0.8'
 })));
 let lastKnownPublishedProjectPaths=[];
 const PRIVATE_PAGE_PATHS=new Set(['/admin','/account','/login','/register']);
 const xmlEscape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+const HTML_BOOLEAN_ATTRIBUTES=new Set(['allowfullscreen','async','autofocus','autoplay','checked','controls','default','defer','disabled','formnovalidate','hidden','ismap','loop','multiple','muted','nomodule','novalidate','open','playsinline','readonly','required','reversed','selected']);
+const HTML_VOID_ELEMENTS=new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
+const HTML_ATTRIBUTE_NAMES={className:'class',htmlFor:'for',tabIndex:'tabindex',readOnly:'readonly',maxLength:'maxlength',minLength:'minlength',colSpan:'colspan',rowSpan:'rowspan',crossOrigin:'crossorigin',httpEquiv:'http-equiv',acceptCharset:'accept-charset',viewbox:'viewBox',preserveaspectratio:'preserveAspectRatio',viewBox:'viewBox',preserveAspectRatio:'preserveAspectRatio',clipPath:'clip-path',clipRule:'clip-rule',fillOpacity:'fill-opacity',fillRule:'fill-rule',fontFamily:'font-family',fontSize:'font-size',fontWeight:'font-weight',markerEnd:'marker-end',strokeDasharray:'stroke-dasharray',strokeDashoffset:'stroke-dashoffset',strokeLinecap:'stroke-linecap',strokeLinejoin:'stroke-linejoin',strokeMiterlimit:'stroke-miterlimit',strokeOpacity:'stroke-opacity',strokeWidth:'stroke-width',stopColor:'stop-color',stopOpacity:'stop-opacity',textAnchor:'text-anchor',xlinkHref:'xlink:href',xmlSpace:'xml:space'};
+const HTML_ELEMENT_NAMES={clippath:'clipPath',foreignobject:'foreignObject',lineargradient:'linearGradient',radialgradient:'radialGradient',textpath:'textPath'};
+const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+function renderAttributes(attributes={}){
+  return Object.entries(attributes).flatMap(([name,value])=>{
+    if(/^on/i.test(name)||! /^[a-zA-Z_:][\w:.-]*$/.test(name))return[];
+    const attribute=HTML_ATTRIBUTE_NAMES[name]||name;
+    if(value===false||value===null||value===undefined)return[];
+    if(value===true){
+      if(HTML_BOOLEAN_ATTRIBUTES.has(attribute.toLowerCase()))return[` ${attribute}`];
+      return[` ${attribute}=""`]
+    }
+    return[` ${attribute}="${escapeHtml(value)}"`]
+  }).join('')
+}
+function renderMarkup(nodes=[]){
+  return nodes.map(node=>{
+    if(typeof node==='string')return escapeHtml(node);
+    if(!node||typeof node!=='object'||typeof node.tag!=='string')return'';
+    const tag=HTML_ELEMENT_NAMES[node.tag]||node.tag;
+    if(!/^[a-zA-Z][\w.-]*$/.test(tag))return'';
+    const opening=`<${tag}${renderAttributes(node.attrs)}>`;
+    if(HTML_VOID_ELEMENTS.has(node.tag))return opening;
+    const children=(node.children||[]).map(child=>{
+      if(tag.toLowerCase()==='script'&&typeof child==='string')return child.replace(/<\/script/gi,'<\\/script');
+      return renderMarkup([child])
+    }).join('');
+    return`${opening}${children}</${tag}>`
+  }).join('')
+}
+function renderSitePage(page){
+  const headLinks=(page.headLinks||[]).map(link=>`<link${renderAttributes(link)}>`).join('');
+  const styles=(page.styles||[]).map(style=>typeof style==='string'
+    ?`<link rel="stylesheet" href="${escapeHtml(style)}">`
+    :`<link${renderAttributes(style)}>`).join('');
+  const inlineStyles=(page.inlineStyles||[]).map(style=>`<style>${String(style).replace(/<\/style/gi,'<\\/style')}</style>`).join('');
+  const scripts=(page.scripts||[]).filter(src=>src!=='/analytics.js'&&src!=='/interaction-guard.js')
+    .map(src=>`<script defer src="${escapeHtml(src)}"></script>`).join('');
+  const htmlAttrs=renderAttributes({lang:'en',...(page.htmlAttrs||{})});
+  const bodyAttrs=renderAttributes(page.bodyAttrs);
+  return`<!doctype html><html${htmlAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${headLinks}${styles}${inlineStyles}<link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>${escapeHtml(page.title||'')}</title><meta name="description" content="${escapeHtml(page.description||'')}"></head><body${bodyAttrs}>${renderMarkup(page.content)}${scripts}</body></html>`
+}
+function renderDemoPage(page){
+  const metas=(page.meta||[]).map(meta=>`<meta${renderAttributes(meta)}>`).join('');
+  const styles=(page.styles||[]).map(style=>`<link${renderAttributes(style)}>`).join('');
+  const scripts=(page.scripts||[]).map(script=>`<script${renderAttributes(script)}></script>`).join('');
+  const htmlAttrs=renderAttributes({lang:'en',...(page.htmlAttrs||{})});
+  const bodyAttrs=renderAttributes(page.bodyAttrs);
+  return`<!doctype html><html${htmlAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(page.title||'')}</title><meta name="description" content="${escapeHtml(page.description||'')}">${metas}${styles}</head><body${bodyAttrs}>${renderMarkup(page.children)}${scripts}</body></html>`
+}
 function seoInject(html,pathname,metadata){
   const canonicalPath=pathname==='/'?'/':pathname.replace(/\/+$/,'');
   const isDemo=canonicalPath.startsWith('/demo/');
   const privatePage=PRIVATE_PAGE_PATHS.has(canonicalPath)||canonicalPath==='/404'||canonicalPath.startsWith('/api/');
-  const canonicalUrl=SITE_URL+(canonicalPath==='/'?'/':canonicalPath)+(canonicalPath.startsWith('/demo/')?'/':'');
+  const canonicalUrl=SITE_URL+(canonicalPath==='/'?'/':canonicalPath);
   const canonical=canonicalPath==='/404'?'':`<link rel="canonical" href="${canonicalUrl}">`;
   const robots=privatePage?'<meta name="robots" content="noindex,nofollow,noarchive">':'<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">';
   const titleMatch=html.match(/<title[^>]*>(.*?)<\/title>/i);
@@ -322,8 +511,7 @@ function seoInject(html,pathname,metadata){
   const headEnd=html.search(/<\/head\s*>/i);
   return headEnd>=0?html.slice(0,headEnd)+tags+html.slice(headEnd):tags+html;
 }
-function deferDemoVideoSources(html,fp){
-  const demoRoot=path.join(PUB,'demo')+path.sep,relative=path.relative(demoRoot,fp),slug=relative.split(path.sep)[0];
+function deferDemoVideoSources(html,slug){
   if(!slug)return html;
   let changed=false;
   html=html.replace(/<video\b[^>]*>[\s\S]*?<\/video\s*>/gi,video=>{
@@ -346,6 +534,33 @@ function deferDemoVideoSources(html,fp){
     return tag+rest;
   });
   return changed?html.replace(/<\/head\s*>/i,DEMO_MEDIA_BOOTSTRAP+'</head>'):html;
+}
+function respondHtml(req,res,html,pathname,{cache='no-cache',metadata,modifiedAt,demoSlug}={}){
+  if(demoSlug)html=deferDemoVideoSources(html,demoSlug);
+  html=seoInject(html,pathname,metadata);
+  if(!demoSlug){
+    const head=html.search(/<\/head\s*>/i);
+    const serviceLinks=JSON.stringify([...SERVICE_PAGES.values()].map(({slug,name})=>({slug,name}))).replace(/</g,'\\u003c');
+    const gtmHead=`<script>window.GTM_ID=${JSON.stringify(GTM_ID)};window.SERVICE_DETAIL_PAGES=${serviceLinks};window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){window.dataLayer.push(arguments)};window.gtag("consent","default",{analytics_storage:"denied",ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied"});window.gtag("js",new Date());window.loadTagManager=function(){if(window.__gtmStarted)return;window.__gtmStarted=true;window.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});var s=document.createElement("script");s.async=true;s.src="https://www.googletagmanager.com/gtm.js?id="+encodeURIComponent(window.GTM_ID);document.head.appendChild(s)};</script><script defer src="/analytics.js"></script>`;
+    html=head>=0?html.slice(0,head)+gtmHead+html.slice(head):gtmHead+html;
+  }
+  const guard='<script src="/interaction-guard.js" defer></script>';
+  const body=html.search(/<\/body\s*>/i),end=html.search(/<\/html\s*>/i);
+  const at=body>=0?body:end>=0?end:html.length;
+  const output=Buffer.concat([Buffer.from(html.slice(0,at)),Buffer.from(guard),Buffer.from(html.slice(at))]);
+  const bodyEtag=`W/"${crypto.createHash('sha256').update(output).digest('base64url')}"`;
+  const headers={'Content-Type':MT['.html'],'Cache-Control':cache,'X-Content-Type-Options':'nosniff','ETag':bodyEtag,'Vary':'Accept-Encoding'};
+  if(Number.isFinite(modifiedAt)){
+    headers['Last-Modified']=new Date(modifiedAt).toUTCString();
+    if(isNotModified(req,bodyEtag,modifiedAt)){res.writeHead(304,headers);return res.end()}
+  }
+  const compress=acceptsGzip(req)&&output.length>=1024;
+  const responseBody=compress?zlib.gzipSync(output):output;
+  if(compress){headers['Content-Encoding']='gzip';headers.Vary='Accept-Encoding'}
+  headers['Content-Length']=responseBody.length;
+  res.writeHead(200,headers);
+  if(req.method==='HEAD')return res.end();
+  res.end(responseBody)
 }
 function notFound(req,res){
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found – Eaglebytes</title><link rel="stylesheet" href="/site.css"></head><body><main class="wrap"><h1>Page not found.</h1><p>The page may have moved or the address may be wrong.</p><a class="btn" href="/">Back to Eaglebytes home</a></main></body></html>';
@@ -371,7 +586,10 @@ function file(req,res,fp,cache,metadata,status=200){fs.stat(fp,(e,st)=>{if(e||!s
   if(path.extname(fp)==='.html'){return fs.readFile(fp,(readErr,content)=>{if(readErr){res.writeHead(500);return res.end('Server error')}
     const guard=Buffer.from('<script src="/interaction-guard.js" defer></script>');
     let html=content.toString('utf8');
-    if(fp.includes(path.sep+'demo'+path.sep))html=deferDemoVideoSources(html,fp);
+    if(fp.includes(path.sep+'demo'+path.sep)){
+      const demoRoot=path.join(PUB,'demo')+path.sep;
+      html=deferDemoVideoSources(html,path.relative(demoRoot,fp).split(path.sep)[0])
+    }
     html=seoInject(html,new URL(req.url,'http://x').pathname,metadata);
     if(!fp.includes(path.sep+'demo'+path.sep)){
       const head=html.search(/<\/head\s*>/i);
@@ -404,7 +622,7 @@ async function initializeDatabase(){
 try{
   await initDb();
   if(E.ADMIN_EMAIL&&E.ADMIN_PASSWORD&&!await q('select 1 from users where email=?',E.ADMIN_EMAIL.toLowerCase())){await run("insert into users(email,name,hash,role,created_at) values(?,?,?,'admin',?)",E.ADMIN_EMAIL.toLowerCase(),'Admin',hashPw(E.ADMIN_PASSWORD),now());console.log('Admin created: '+E.ADMIN_EMAIL)}
-  if(E.SEED_DEMO!=='false'&&!await q('select 1 from projects limit 1')){
+  if(E.SEED_DEMO!=='false'&&E.VERCEL!=='1'&&!await q('select 1 from projects limit 1')){
     const S=[['Northline Pay','Fintech','Payroll dashboard and onboarding','A calmer way to run payroll for small teams. Dashboard, onboarding flow and payslip generation.','CRM'],['Amber & Oak','Retail','Headless store with fast checkout','A fast storefront with a one-page checkout and live stock levels.','Order'],['Verdant Clinic','Wellness','Booking site for a care clinic','Online booking, reminders and a patient portal for a multi-doctor clinic.','Booking'],['Orbit Fit','Product','Marketing site for a training app','Launch site with animated product tour and waitlist.','Web'],['Redwing Studios','Brand','Identity and launch site','Brand identity, design system and a launch website.','Web'],['Skyward Stays','Travel','Search and booking experience','Search and booking for a boutique stay marketplace.','Booking']];
     for(const[t,c,sm,d,k]of S)await save(0,{title:t,category:c,summary:sm,description:d+'\n\nThis is a demo project. Replace it from the admin dashboard.',live_url:'https://example.com',source_code:`// ${t}: sample source (${k})\nexport function start(config) {\n  console.log('Starting ${t}', config);\n}\n`,prompt:`You are a senior engineer. Build "${t}": ${d} Use clear folders, validate all input and write tests.`,published:1,featured:1});
     console.log('Seeded 6 demo projects (set SEED_DEMO=false to disable)')}
@@ -416,9 +634,7 @@ try{
   databaseInitializationComplete=true
 }
 }
-async function start(){
-if(!pool)await initializeDatabase();
-const server=http.createServer(async(req,res)=>{try{
+async function handleRequest(req,res){try{
   res.setHeader('Content-Security-Policy',CSP);res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');
   const p=new URL(req.url,'http://x'),pn=decodeURIComponent(p.pathname);
   const requestHost=(req.headers['x-forwarded-host']||req.headers.host||'').split(',')[0].trim().toLowerCase();
@@ -430,10 +646,8 @@ const server=http.createServer(async(req,res)=>{try{
   if(pn==='/robots.txt'){
     res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=300, must-revalidate','X-Content-Type-Options':'nosniff'});return res.end(ROBOTS_TXT)}
   if(pn==='/sitemap.xml'){
-    const urls=PUBLIC_STATIC_PAGES.map(page=>{const stat=fs.statSync(path.join(PUB,page.file));return{path:page.path,changefreq:page.changefreq,priority:page.priority,lastmod:stat.mtime.toISOString().slice(0,10)}});
-    for(const dir of fs.readdirSync(path.join(PUB,'demo'),{withFileTypes:true}).filter(e=>e.isDirectory())){
-      const demoIndex=path.join(PUB,'demo',dir.name,'index.html');
-      if(fs.existsSync(demoIndex))urls.push({path:`/demo/${dir.name}/`,changefreq:'monthly',priority:'0.6',lastmod:fs.statSync(demoIndex).mtime.toISOString().slice(0,10)})}
+    const urls=PUBLIC_STATIC_PAGES.map(page=>{const stat=fs.statSync(page.source);return{path:page.path,changefreq:page.changefreq,priority:page.priority,lastmod:stat.mtime.toISOString().slice(0,10)}});
+    for(const [slug,demo] of DEMO_PAGES)urls.push({path:`/demo/${slug}`,changefreq:'monthly',priority:'0.6',lastmod:fs.statSync(demo.file).mtime.toISOString().slice(0,10)});
     if(pool&&!databaseInitializationComplete){
       for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'});
     }else try{
@@ -466,11 +680,15 @@ const server=http.createServer(async(req,res)=>{try{
       if(storage){res.writeHead(302,{Location:`${MEDIA_PUBLIC_URL}/${encodeURIComponent(n)}`,'Cache-Control':'public, max-age=31536000, immutable'});return res.end()}
       return file(req,res,path.join(UP,n),'public, max-age=31536000, immutable')}
     const demoRoute=/^\/demo\/([\w-]+)\/?$/.exec(pn);
-    if(demoRoute){if(demoRoute[1]==='velluto'&&!pn.endsWith('/')){res.writeHead(308,{Location:`/demo/velluto/${p.search}`,'Cache-Control':'public, max-age=86400'});return res.end()}
-      const fp=path.join(PUB,'demo',demoRoute[1],'index.html');if(!fs.existsSync(fp))return notFound(req,res);res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*');return file(req,res,fp,'no-cache')}
+    if(demoRoute){
+      const demo=DEMO_PAGES.get(demoRoute[1]);
+      if(!demo)return notFound(req,res);
+      res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*');
+      return respondHtml(req,res,renderDemoPage(demo),pn,{cache:'no-cache',demoSlug:demo.slug,modifiedAt:fs.statSync(demo.file).mtimeMs})
+    }
     const isDemoAsset=pn.startsWith('/demo/');
     if(isDemoAsset){res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*')}
-    const PAGES={'/':'index.html','/about':'about.html','/services':'services.html','/solutions':'solutions.html','/privacy-policy':'privacy-policy.html','/terms-of-service':'terms-of-service.html','/portfolio':'portfolio.html','/pricing':'pricing.html','/login':'login.html','/register':'register.html','/account':'account.html','/admin':'admin.html'};
+    const PAGES={'/':'home','/about':'about','/services':'services','/solutions':'solutions','/privacy-policy':'privacy-policy','/terms-of-service':'terms-of-service','/portfolio':'portfolio','/pricing':'pricing','/login':'login','/register':'register','/account':'account','/admin':'admin'};
     if(PRIVATE_PAGE_PATHS.has(pn)){res.setHeader('X-Robots-Tag','noindex,nofollow,noarchive');res.setHeader('Cache-Control','no-store')}
     const serviceMatch=/^\/services\/([a-z0-9-]+)$/.exec(pn);
     const projectMatch=/^\/project\/([\w-]+)$/.exec(pn);let metadata;
@@ -487,17 +705,51 @@ const server=http.createServer(async(req,res)=>{try{
       if(description.length>160){const clipped=description.slice(0,157);description=`${clipped.slice(0,clipped.lastIndexOf(' '))}...`}
       metadata={title:`${project.title} – Eaglebytes`,description,category:project.category,breadcrumbName:project.title,dynamic:true}
     }
-    let rel=serviceMatch?path.join('services',`${serviceMatch[1]}.html`):PAGES[pn]||(/^\/project\/[\w-]+$/.test(pn)?'project.html':pn.slice(1));if(isDemoAsset&&pn.endsWith('/'))rel+='index.html';const fp=path.join(PUB,rel);
-    if(!fp.startsWith(PUB+path.sep))return notFound(req,res);
-    return file(req,res,fp,PRIVATE_PAGE_PATHS.has(pn)?'no-store':'no-cache',metadata)}
-  if(req.method!=='GET'&&req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)throw bad('Bad origin',403);
+    if(serviceMatch){
+      const page=SERVICE_PAGES.get(serviceMatch[1]);
+      const html=SERVICE_PAGE_RENDERER.render(page);
+      return respondHtml(req,res,html,pn,{cache:'no-cache',metadata,modifiedAt:fs.statSync(path.join(ROOT,'service-pages.json')).mtimeMs})
+    }
+    if(projectMatch)return respondHtml(req,res,renderSitePage(SITE_PAGE_DATA.project),pn,{cache:'no-store',metadata});
+    const pageKey=PAGES[pn];
+    if(!pageKey){
+      const fp=path.resolve(PUB,`.${pn}`);
+      if(!fp.startsWith(PUB+path.sep))return notFound(req,res);
+      return file(req,res,fp,'public, max-age=86400, stale-while-revalidate=604800')
+    }
+    const page=SITE_PAGE_DATA[pageKey];
+    if(!page)return notFound(req,res);
+    const modifiedAt=fs.statSync(path.join(ROOT,'content','site-pages.json')).mtimeMs;
+    return respondHtml(req,res,renderSitePage(page),pn,{cache:PRIVATE_PAGE_PATHS.has(pn)?'no-store':'no-cache',modifiedAt})}
+  if(req.method!=='GET'&&req.headers.origin){
+    const forwardedHost=(req.headers['x-forwarded-host']||'').split(',')[0].trim().toLowerCase();
+    const remoteAddress=req.socket.remoteAddress||'';
+    const trustedLocalProxy=E.BIND_HOST==='127.0.0.1'&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(remoteAddress);
+    const originHost=new URL(req.headers.origin).host.toLowerCase();
+    const effectiveHost=trustedLocalProxy&&forwardedHost?forwardedHost:(req.headers.host||'').toLowerCase();
+    if(originHost!==effectiveHost)throw bad('Bad origin',403)
+  }
   const c={req,res,q:p.searchParams,user:await who(req)};
   for(const r of routes){if(r.m!==req.method)continue;const m=r.re.exec(pn);if(m){c.p=m.groups||{};return await r.fn(c)}}
   send(res,404,{error:'Not found'})
-}catch(e){if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'Server error'});else res.end();if(!e.status)console.error(e)}});
-server.listen(PORT,()=>{
+}catch(e){if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'Server error'});else res.end();if(!e.status)console.error(e)}}
+let vercelInitialization;
+async function vercelHandler(req,res){
+  if(E.VERCEL==='1'){
+    if(!vercelInitialization)vercelInitialization=initializeDatabase();
+    await vercelInitialization
+  }
+  return handleRequest(req,res)
+}
+async function start(){
+if(!pool)await initializeDatabase();
+const server=http.createServer(handleRequest);
+const onListen=()=>{
   console.log('Eaglebytes app on http://localhost:'+PORT);
   if(pool)void initializeDatabase()
-})
+};
+if(E.BIND_HOST)server.listen(PORT,E.BIND_HOST,onListen);
+else server.listen(PORT,onListen)
 }
-start().catch(e=>{console.error('Failed to initialize app:',e);process.exit(1)});
+if(require.main===module)start().catch(e=>{console.error('Failed to initialize app:',e);process.exit(1)});
+module.exports={vercelHandler}

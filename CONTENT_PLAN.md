@@ -2,9 +2,9 @@
 
 This plan is a proposal only. Static service pages were created from the approved capability descriptions in `service-pages.json`; no new client claims, project entries or Neon data were created.
 
-## Static pages delivered
+## Service pages delivered
 
-The 13 pages in `public/services/` each describe fit, challenges, scoped deliverables, process, technology constraints and FAQs. They intentionally do not claim client results, certifications, prices, guaranteed rankings, case studies or paid provider selection. Regenerate with `npm run generate:service-pages` after editing `service-pages.json`.
+The 13 service routes are rendered by Next.js from `service-pages.json`. Each describes fit, challenges, scoped deliverables, process, technology constraints and FAQs. They intentionally do not claim client results, certifications, prices, guaranteed rankings, case studies or paid provider selection. Run `npm run validate:service-pages` after editing `service-pages.json`.
 
 Do not treat the additional topics below as permission to publish without reviewing factual support and client approvals.
 

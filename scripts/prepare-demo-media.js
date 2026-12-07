@@ -6,6 +6,7 @@ const {spawn}=require('node:child_process');
 
 const ROOT=path.resolve(__dirname,'..');
 const DEMO_ROOT=path.join(ROOT,'public','demo');
+const CONTENT_ROOT=path.join(ROOT,'app','demo','content');
 const POSTER_ROOT=path.join(DEMO_ROOT,'media-posters');
 const ffmpeg=process.env.FFMPEG_PATH||'ffmpeg';
 
@@ -29,31 +30,37 @@ async function findVideos(dir){
   return found;
 }
 async function extractInline(slug){
-  const htmlPath=path.join(DEMO_ROOT,slug,'index.html');
-  let html=await fs.readFile(htmlPath,'utf8');
-  const pattern=/<video\b([^>]*?)\bsrc=(["'])data:video\/mp4;base64,([^"']+)\2([^>]*)>/i;
-  const match=pattern.exec(html);
-  if(!match)return false;
-  const video=Buffer.from(match[3],'base64');
-  if(video.length<1024||video.subarray(4,8).toString('ascii')!=='ftyp')throw new Error(`Invalid inline MP4 in ${slug}/index.html`);
-  const digest=hash(video),filename=`inline-${digest.slice(0,12)}.mp4`;
-  const mediaDir=path.join(DEMO_ROOT,slug,'media');
-  await fs.mkdir(mediaDir,{recursive:true});
-  const destination=path.join(mediaDir,filename);
-  try{
-    const current=await fs.readFile(destination);
-    if(hash(current)!==digest)throw new Error(`Refusing to overwrite different media at ${destination}`);
-  }catch(error){
-    if(error.code!=='ENOENT')throw error;
-    await fs.writeFile(destination,video,{flag:'wx'});
+  const jsonPath=path.join(CONTENT_ROOT,`${slug}.json`);
+  const page=JSON.parse(await fs.readFile(jsonPath,'utf8'));
+  let extracted=false;
+  async function visit(node){
+    if(!node||typeof node!=='object')return;
+    const source=node.attrs?.src;
+    const match=typeof source==='string'?/^data:video\/mp4;base64,([^,\s]+)$/i.exec(source):null;
+    if(match){
+      const video=Buffer.from(match[1],'base64');
+      if(video.length<1024||video.subarray(4,8).toString('ascii')!=='ftyp')throw new Error(`Invalid inline MP4 in ${slug}.json`);
+      const digest=hash(video),filename=`inline-${digest.slice(0,12)}.mp4`;
+      const mediaDir=path.join(DEMO_ROOT,slug,'media');
+      await fs.mkdir(mediaDir,{recursive:true});
+      const destination=path.join(mediaDir,filename);
+      try{
+        const current=await fs.readFile(destination);
+        if(hash(current)!==digest)throw new Error(`Refusing to overwrite different media at ${destination}`);
+      }catch(error){
+        if(error.code!=='ENOENT')throw error;
+        await fs.writeFile(destination,video,{flag:'wx'});
+      }
+      node.attrs.src=`/demo/${slug}/media/${filename}`;
+      if(node.tag==='video'&&!node.attrs.poster)node.attrs.poster=`/demo/media-posters/demo-${digest.slice(0,12)}.webp`;
+      console.log(`${slug}: extracted ${video.length} inline bytes to ${node.attrs.src}`);
+      extracted=true;
+    }
+    for(const child of node.children||[])await visit(child);
   }
-  const src=`/demo/${slug}/media/${filename}`;
-  const poster=`/demo/media-posters/demo-${digest.slice(0,12)}.webp`;
-  const opening=match[0].replace(match[0].match(/\bsrc=(["'])data:video\/mp4;base64,[^"']+\1/i)[0],`src="${src}"`);
-  const updated=html.slice(0,match.index)+opening+html.slice(match.index+match[0].length);
-  await fs.writeFile(htmlPath,updated);
-  console.log(`${slug}: extracted ${video.length} inline bytes to ${src}`);
-  return true;
+  for(const node of page.children||[])await visit(node);
+  if(extracted)await fs.writeFile(jsonPath,JSON.stringify(page)+'\n');
+  return extracted;
 }
 async function createPoster(source,destination){
   const temp=destination+`.${process.pid}.tmp.webp`;

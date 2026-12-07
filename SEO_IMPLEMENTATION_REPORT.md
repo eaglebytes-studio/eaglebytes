@@ -4,6 +4,8 @@
 **Date:** 1 December 2026
 **Scope:** Technical SEO, service content, structured data, consent-gated measurement and regression coverage. No redesign, DNS/security change, paid service or database migration.
 
+**Current rendering note (7 December 2026):** The site now renders main pages with Next.js from JSON and renders project previews from converted JSON in the Node.js handler. All 36 checked-in `.html` files have been removed; the earlier static-page generation details below describe the original December 1 release.
+
 ## Delivered
 
 - Added 13 static service pages from `service-pages.json`, generated with `npm run generate:service-pages`.

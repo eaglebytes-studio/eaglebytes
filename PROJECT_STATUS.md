@@ -2,6 +2,10 @@
 
 ## Current implementation phase — 2 December 2026
 
+### Page migration — 7 December 2026
+
+The Eaglebytes site pages are rendered by Next.js from `content/site-pages.json`, and service detail pages are rendered from `service-pages.json`. The ten project previews are converted to JSON under `app/demo/content/` and rendered by the Node.js handler, retaining their sandbox policy and static assets. All 36 checked-in `.html` files were removed. The Node fallback and SEO smoke test now use the JSON sources.
+
 The latest user-reported Bing Webmaster Tools Live URL Inspection confirms the production homepage is indexable and no longer reports the previous robots.txt restriction. The pre-release production crawl returned HTTP 200 for all 39 listed URLs. It found an outdated 167-character homepage description, six demo pages missing descriptions, short or overlong demo descriptions, and short project/service descriptions. This metadata-only release replaces the homepage title/description with the approved copy, adds or refines unique page descriptions, and keeps rendered Open Graph, Twitter and WebPage descriptions synchronized. Canonical URLs and robots.txt, sitemap, IndexNow, DNS and Cloudflare configuration are preserved. No paid services, hosting upgrades or configuration changes are involved.
 
 The homepage production metadata before this change was:
@@ -35,7 +39,7 @@ Project access now includes subscriber-gated text downloads for source code and 
 
 With the user's approval, Cache-Control metadata was updated on seven public Neon video objects. Their Content-Length, MIME type and sampled byte ranges were verified unchanged. No database rows/schema or source video bytes were modified, and no Neon media derivatives were uploaded.
 
-The application is a Node.js HTTP server with static HTML/CSS/JavaScript, Neon PostgreSQL and Neon Object Storage on Render, a local SQLite fallback, and Cloudflare in front of Render. It is not a React/Next.js application.
+The application uses Next.js for the main website and a Node.js HTTP server for APIs, local database access, static assets and isolated project previews. Main page content and demo markup are stored as JSON; no standalone HTML source pages are required. Production uses Neon PostgreSQL and Neon Object Storage on Render, with local SQLite as a fallback and Cloudflare in front of Render.
 
 ## SEO and performance implementation
 
@@ -67,7 +71,7 @@ The production PageSpeed scores and baseline are user-supplied. No post-deploy L
 
 ## Release files
 
-Application/configuration: `server.js`, `render.yaml`, `package.json`, `README.md`; `public/admin.js`, `public/home.js`, `public/lib.js`, `public/site.js`, `public/site.css`, `public/style.css`; the public page HTML files and two demo `index.html` files.
+Application/configuration: `server.js`, `render.yaml`, `package.json`, `README.md`; `app/`, `components/`, `content/site-pages.json`, `app/demo/content/`; `public/admin.js`, `public/home.js`, `public/lib.js`, `public/site.js`, `public/site.css`, `public/style.css`. The converted demo content and supporting static assets replace the former HTML source pages.
 
 Tooling: `scripts/optimize-media.js`, `scripts/prepare-demo-media.js`, `scripts/seo-smoke-test.js`.
 

@@ -2,6 +2,8 @@
 
 ## Latest implementation status (1 December 2026)
 
+On 7 December 2026, the checked-in HTML pages were migrated to Next.js/Node.js rendering from JSON and removed. The historical production checks below refer to the 1 December deployment.
+
 The release was deployed to Render as commit `7287382` on 1 December 2026. Production checks returned HTTP 200 for the homepage, robots.txt, sitemap, all 13 static service detail pages and required public assets. The sitemap contains 13/13 service URLs. `/services` renders all 13 specialist links. `/admin`, `/account`, `/login` and `/register` returned noindex/no-store; unauthenticated `/api/admin/projects` returned 401 with noindex/no-store.
 
 The 13 pages are generated from `service-pages.json`. Each has a canonical, unique title/description, service-specific copy and FAQs; the server adds Open Graph/Twitter metadata, Organization/WebSite/WebPage, BreadcrumbList and Service JSON-LD, and sitemap entries. The local SEO/outage smoke suite passed before deployment.
@@ -12,7 +14,7 @@ The implementation adds only non-identifying analytics event names after optiona
 
 ## Scope and stack
 
-The primary site is static HTML/CSS/JavaScript served by a custom Node HTTP server (`server.js`). Render hosts the Node service; Neon PostgreSQL stores production data, Neon Object Storage serves uploaded portfolio media, and Cloudflare fronts the site. This is not a Next.js application; the Next.js-like files are inside static demo bundles.
+The primary site is rendered by Next.js from `content/site-pages.json`, with service detail pages generated from `service-pages.json`. The custom Node HTTP server (`server.js`) provides APIs, sitemap/robots endpoints, and project demo pages rendered from JSON in `app/demo/content/`. Render hosts the Node service; Neon PostgreSQL stores production data, Neon Object Storage serves uploaded portfolio media, and Cloudflare fronts the site. The former checked-in HTML pages and demo entrypoints have been removed.
 
 The app implements the SEO endpoints and page routing itself. There is no separate Render rewrite file, framework router, or `.htaccess` dependency. `render.yaml` configures the service and its environment.
 
@@ -27,29 +29,29 @@ The app implements the SEO endpoints and page routing itself. There is no separa
 
 ## Sitemap
 
-`GET /sitemap.xml` returns XML with HTTP 200 and `application/xml`. It includes the canonical home, about, services, solutions, portfolio, pricing, privacy and terms pages, all 13 static service detail pages, demo routes with an `index.html`, and published project slugs from the configured database. It excludes admin, account, login, register, API and unpublished project routes.
+`GET /sitemap.xml` returns XML with HTTP 200 and `application/xml`. It includes the canonical home, about, services, solutions, portfolio, pricing, privacy and terms pages, all 13 service detail pages, converted demo routes, and published project slugs from the configured database. It excludes admin, account, login, register, API and unpublished project routes.
 
-Static pages and demo entries use their source file modification date. Dynamic project entries intentionally omit `lastmod`: the schema has `created_at` but no trustworthy update timestamp, and using a template or creation date as a modified date would be misleading. The route logs a database lookup error rather than hiding it.
+Page and demo entries use the modification date of their JSON content source. Dynamic project entries intentionally omit `lastmod`: the schema has `created_at` but no trustworthy update timestamp, and using a template or creation date as a modified date would be misleading. The route logs a database lookup error rather than hiding it.
 
 ## Canonicals, redirects and metadata
 
 - Canonical origin: `https://www.eaglebytes.in`.
 - The Node server redirects the apex host and HTTP `www` requests to HTTPS `www`, preserving path and query.
-- Trailing slashes are removed from ordinary routes; demo routes retain their trailing slash. `.html` paths redirect to clean routes.
+- Trailing slashes are removed from clean routes, including demo routes. Legacy `.html` paths redirect to their clean route.
 - Public pages receive canonical, robots, Open Graph and Twitter-card metadata, plus Organization, WebSite and WebPage JSON-LD. The services page receives an ItemList of 13 specialist service pages. Published project pages receive database-backed titles, descriptions and CreativeWork metadata.
 - Service detail routes receive a `Service` entity linked to the shared Organization entity and a three-level Home → Services → detail-page breadcrumb. Organization service area is represented by Kolkata, West Bengal and India; no street address is asserted.
 - Public social preview metadata uses the existing local hero poster. No rating, review, award, credential, opening-hours or street-address claims were added.
 - Home, about, services, solutions, portfolio, pricing, privacy and terms have distinct titles/descriptions. Project pages use the published project title and summary/description.
 - Auth and admin pages are intentionally excluded from structured data and indexing.
-- No explicit `noindex,nofollow` or X-Robots blocking is intended on public HTML pages. The admin template’s existing noindex directive is reinforced by the server.
+- No explicit `noindex,nofollow` or X-Robots blocking is intended on public pages. The admin page’s noindex directive is reinforced by the server.
 
 ## Content rendering
 
-The homepage and legal/marketing content are present in HTML. Services now also has a `noscript` service-description fallback. Portfolio cards and most project-detail body content are rendered by JavaScript from public API responses; project detail title, description, canonical and JSON-LD are server-injected. Search-engine rendering should be monitored in Google Search Console and Bing Webmaster Tools after deployment, especially for portfolio body text.
+The homepage and legal/marketing content are rendered as React from JSON by Next.js. The Node fallback can render the same page content without source HTML. Services has a `noscript` service-description fallback. Portfolio cards and most project-detail body content are rendered by JavaScript from public API responses; project detail title, description, canonical and JSON-LD are server-injected. Search-engine rendering should be monitored in Google Search Console and Bing Webmaster Tools after deployment, especially for portfolio body text.
 
 ## Hosting and delivery checks
 
-- Render serves the Node process; `server.js` serves static HTML, assets, robots, sitemap, redirects and metadata. No extra static-host rewrite is required.
+- Render serves the Node process; Next.js serves the main site, while `server.js` serves APIs, assets, robots, sitemap, redirects and isolated demo pages. No source HTML files are needed.
 - Cloudflare may cache or transform responses; purge only relevant stale objects if the live result differs after deployment.
 - The audit session previously verified live robots/sitemap endpoints and canonical-host redirects. Local regression tests now repeat the application-level checks.
 - A direct media HEAD check in this audit followed `/uploads/<hash>` to Neon Object Storage and then failed DNS resolution for the redirected hostname in the audit environment. This is a delivery risk to independently verify from a public resolver/browser; it is not sufficient evidence by itself that the storage service is down for all users.

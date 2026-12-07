@@ -7,9 +7,11 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --env-file-if-exists=.env scripts/start-next.js dev",
+    "build": "next build",
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/start-next.js",
     "test:seo": "node scripts/seo-smoke-test.js",
-    "generate:service-pages": "node scripts/generate-service-pages.js",
+    "validate:service-pages": "node scripts/generate-service-pages.js",
     "optimize:media": "node scripts/optimize-media.js",
     "prepare:demo-media": "node scripts/prepare-demo-media.js",
     "export:public-fallback": "node scripts/export-public-project-fallback.js",
@@ -17,6 +19,10 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1175.0",
-    "pg": "^8.23.1"
+    "@aws-sdk/s3-request-presigner": "^3.1185.0",
+    "next": "^16.5.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

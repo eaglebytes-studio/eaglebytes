@@ -26,7 +26,7 @@ function main() {
       typeof project.slug === 'string' &&
       /^[\w-]+$/.test(project.slug) &&
       typeof project.title === 'string' &&
-      fs.existsSync(path.join(root, 'public', 'demo', project.slug, 'index.html'))
+      fs.existsSync(path.join(root, 'app', 'demo', 'content', `${project.slug === 'velluto-soft-serve' ? 'velluto' : project.slug}.json`))
     ).map(project => {
       const prefixes = [
         `${project.slug}/media/hero.mp4`,

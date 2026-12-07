@@ -5,7 +5,7 @@ const http=require('node:http');
 const os=require('node:os');
 const path=require('node:path');
 const vm=require('node:vm');
-const {spawn}=require('node:child_process');
+const {spawn,spawnSync}=require('node:child_process');
 const {DatabaseSync}=require('node:sqlite');
 
 const root=path.resolve(__dirname,'..');
@@ -19,9 +19,17 @@ const request=(port,url,headers={})=>new Promise((resolve,reject)=>{
   req.setTimeout(5000,()=>req.destroy(new Error(`Request timed out: ${url}`)));
   req.on('error',reject);req.end();
 });
-const postJson=(port,url,value)=>new Promise((resolve,reject)=>{
+const postJson=(port,url,value,headers={})=>new Promise((resolve,reject)=>{
   const body=JSON.stringify(value);
-  const req=http.request({hostname:'127.0.0.1',port,path:url,method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)}},res=>{
+  const req=http.request({hostname:'127.0.0.1',port,path:url,method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),...headers}},res=>{
+    const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>{const responseBody=Buffer.concat(chunks);resolve({status:res.statusCode,headers:res.headers,body:responseBody.toString('utf8'),bytes:responseBody.length})});
+  });
+  req.setTimeout(5000,()=>req.destroy(new Error(`Request timed out: ${url}`)));
+  req.on('error',reject);req.end(body);
+});
+const putJson=(port,url,value,headers={})=>new Promise((resolve,reject)=>{
+  const body=JSON.stringify(value);
+  const req=http.request({hostname:'127.0.0.1',port,path:url,method:'PUT',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),...headers}},res=>{
     const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>{const responseBody=Buffer.concat(chunks);resolve({status:res.statusCode,headers:res.headers,body:responseBody.toString('utf8'),bytes:responseBody.length})});
   });
   req.setTimeout(5000,()=>req.destroy(new Error(`Request timed out: ${url}`)));
@@ -35,6 +43,10 @@ const putBinary=(port,url,value,headers={})=>new Promise((resolve,reject)=>{
   req.on('error',reject);req.end(value);
 });
 const getPort=()=>new Promise((resolve,reject)=>{portServer.once('error',reject);portServer.listen(0,'127.0.0.1',()=>{const port=portServer.address().port;portServer.close(error=>error?reject(error):resolve(port))})});
+const findHtmlFiles=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{
+  const file=path.join(dir,entry.name);
+  return entry.isDirectory()?findHtmlFiles(file):entry.isFile()&&entry.name.toLowerCase().endsWith('.html')?[file]:[];
+});
 const collectOutput=child=>{
   const chunks=[];
   child.stdout.on('data',chunk=>chunks.push(chunk.toString()));
@@ -65,6 +77,23 @@ const stopChild=async child=>{
 
 (async()=>{
   const port=await getPort();
+  assert.deepEqual(findHtmlFiles(path.join(root,'public')),[],'public pages and demos must not depend on checked-in HTML files');
+  const vercelConfig=JSON.parse(fs.readFileSync(path.join(root,'vercel.json'),'utf8'));
+  const vercelFunction=vercelConfig.functions['api/server.js'];
+  assert.equal(typeof vercelFunction.includeFiles,'string','Vercel includeFiles must be a supported glob string');
+  for(const includedFile of ['server.js','service-pages.json','published-projects-fallback.json','content/site-pages.json','app/demo/content/*.json','public/robots.txt']){
+    assert.ok(vercelFunction.includeFiles.includes(includedFile),`Vercel function must include ${includedFile}`)
+  }
+  const rewriteSources=new Set(vercelConfig.rewrites.map(rewrite=>rewrite.source));
+  for(const route of ['/api/:path*','/demo/:slug','/sitemap.xml','/robots.txt','/__site-config.js','/uploads/:file','/:key.txt']){
+    assert.ok(rewriteSources.has(route),`Vercel must preserve the backend route ${route}`)
+  }
+  assert.equal(rewriteSources.has('/'),false,'Next.js must serve the homepage rather than the legacy request handler');
+  const missingVercelSecret=spawnSync(process.execPath,['-e',"try{require('./server.js')}catch(error){console.log(error.message)}"],{
+    cwd:root,encoding:'utf8',env:{...process.env,VERCEL:'1',JWT_SECRET:''}
+  });
+  assert.equal(missingVercelSecret.status,0,'missing Vercel configuration must throw without terminating the serverless worker');
+  assert.match(missingVercelSecret.stdout,/Set JWT_SECRET/);
   const serviceData=JSON.parse(fs.readFileSync(path.join(root,'service-pages.json'),'utf8'));
   serviceGenerator.validate();
   const escapedService=serviceGenerator.render({...serviceData.pages[0],intro:'<script>alert("x")</script>'});
@@ -114,27 +143,31 @@ const stopChild=async child=>{
   fs.mkdirSync(path.join(temp,'public','media'),{recursive:true});
   fs.mkdirSync(path.join(temp,'public','fonts'),{recursive:true});
   fs.mkdirSync(path.join(temp,'public','media','optimized'),{recursive:true});
-  fs.cpSync(path.join(root,'public','services'),path.join(temp,'public','services'),{recursive:true});
+  fs.mkdirSync(path.join(temp,'app','demo','content'),{recursive:true});
+  fs.mkdirSync(path.join(temp,'content'),{recursive:true});
+  fs.mkdirSync(path.join(temp,'scripts'),{recursive:true});
+  fs.cpSync(path.join(root,'app','demo','content'),path.join(temp,'app','demo','content'),{recursive:true});
+  fs.copyFileSync(path.join(root,'content','site-pages.json'),path.join(temp,'content','site-pages.json'));
   const demoTestDir=path.join(temp,'public','demo','lazy-media-smoke');
   fs.mkdirSync(demoTestDir,{recursive:true});
-  fs.writeFileSync(path.join(demoTestDir,'index.html'),'<!doctype html><html><head><title>Demo video test</title></head><body><video src="media/clip.mp4" autoplay muted preload="auto"></video></body></html>');
-  for(const slug of ['kolibri-studio','pardus-studio'])fs.cpSync(path.join(root,'public','demo',slug),path.join(temp,'public','demo',slug),{recursive:true});
-  fs.cpSync(path.join(root,'public','demo','velluto'),path.join(temp,'public','demo','velluto'),{recursive:true});
-  for(const entry of fs.readdirSync(path.join(root,'public','demo'),{withFileTypes:true})){
-    const source=path.join(root,'public','demo',entry.name,'index.html');
-    if(!entry.isDirectory()||!fs.existsSync(source))continue;
-    const destination=path.join(temp,'public','demo',entry.name);
-    fs.mkdirSync(destination,{recursive:true});
-    fs.copyFileSync(source,path.join(destination,'index.html'));
-  }
+  fs.writeFileSync(path.join(temp,'app','demo','content','lazy-media-smoke.json'),JSON.stringify({
+    slug:'lazy-media-smoke',title:'Demo video test',description:'Converted demo media smoke test',
+    htmlAttrs:{lang:'en'},meta:[],bodyAttrs:{},styles:[],scripts:[],
+    children:[{tag:'video',attrs:{src:'media/clip.mp4',autoplay:true,muted:true,preload:'auto'},children:[]}]
+  }));
+  const copyDemoAssets=(slug)=>fs.cpSync(path.join(root,'public','demo',slug),path.join(temp,'public','demo',slug),{
+    recursive:true,filter:source=>!source.toLowerCase().endsWith('.html')
+  });
+  for(const slug of ['kolibri-studio','pardus-studio','velluto'])copyDemoAssets(slug);
   fs.mkdirSync(path.join(temp,'public','demo','tavola','dishes'),{recursive:true});
   fs.copyFileSync(path.join(root,'public','demo','tavola','dishes','dish-01.webp'),path.join(temp,'public','demo','tavola','dishes','dish-01.webp'));
   fs.cpSync(path.join(root,'public','demo','media-posters'),path.join(temp,'public','demo','media-posters'),{recursive:true});
   fs.copyFileSync(path.join(root,'server.js'),path.join(temp,'server.js'));
+  fs.copyFileSync(path.join(root,'scripts','generate-service-pages.js'),path.join(temp,'scripts','generate-service-pages.js'));
   fs.copyFileSync(path.join(root,'published-projects-fallback.json'),path.join(temp,'published-projects-fallback.json'));
   fs.copyFileSync(path.join(root,'service-pages.json'),path.join(temp,'service-pages.json'));
   fs.copyFileSync(path.join(root,'public','robots.txt'),path.join(temp,'public','robots.txt'));
-  for(const name of ['index.html','about.html','services.html','solutions.html','portfolio.html','pricing.html','privacy-policy.html','terms-of-service.html','admin.html','account.html','login.html','register.html','project.html','style.css','site.css','lib.js','site.js','home.js','analytics.js','interaction-guard.js','favicon.svg']){
+  for(const name of ['style.css','site.css','matrix-hero.css','lib.js','site.js','home.js','matrix-hero.js','analytics.js','interaction-guard.js','eaglebytes-logo-light.png','eaglebytes-logo-dark.png','favicon.svg']){
     fs.copyFileSync(path.join(root,'public',name),path.join(temp,'public',name));
   }
   for(const name of fs.readdirSync(path.join(root,'public','fonts')).filter(name=>name.endsWith('.woff2'))){
@@ -148,7 +181,7 @@ const stopChild=async child=>{
   if(fs.existsSync(optimizedDir)){
     for(const name of fs.readdirSync(optimizedDir))fs.copyFileSync(path.join(optimizedDir,name),path.join(temp,'public','media','optimized',name));
   }
-  const child=spawn(process.execPath,[path.join(temp,'server.js')],{cwd:temp,stdio:['ignore','pipe','pipe'],env:{...process.env,JWT_SECRET:'seo-smoke-test-secret-string-123456',PORT:String(port),SEED_DEMO:'false',DATABASE_URL:'',AWS_ENDPOINT_URL_S3:'',AWS_REGION:'',AWS_ACCESS_KEY_ID:'',AWS_SECRET_ACCESS_KEY:'',MEDIA_BUCKET:'',MEDIA_PUBLIC_URL:'',INDEXNOW_KEY:'seo-test-key-12345',NODE_PATH:path.join(root,'node_modules')}});
+  const child=spawn(process.execPath,[path.join(temp,'server.js')],{cwd:temp,stdio:['ignore','pipe','pipe'],env:{...process.env,JWT_SECRET:'seo-smoke-test-secret-string-123456',PORT:String(port),BIND_HOST:'127.0.0.1',SEED_DEMO:'false',DATABASE_URL:'',AWS_ENDPOINT_URL_S3:'',AWS_REGION:'',AWS_ACCESS_KEY_ID:'',AWS_SECRET_ACCESS_KEY:'',MEDIA_BUCKET:'',MEDIA_PUBLIC_URL:'',INDEXNOW_KEY:'seo-test-key-12345',NODE_PATH:path.join(root,'node_modules')}});
   const childOutput=collectOutput(child);
   let quotaChild,connectionChild,fallbackChild;
   try{
@@ -159,6 +192,11 @@ const stopChild=async child=>{
       await new Promise(resolve=>setTimeout(resolve,125));
     }
     assert.equal(ready,true,'test server did not start');
+
+    const badOrigin=await postJson(port,'/api/login',{email:'test@example.test',password:'incorrect-password'},{Origin:'https://attacker.example'});
+    assert.equal(badOrigin.status,403,'cross-origin API writes should be rejected');
+    const forwardedOrigin=await postJson(port,'/api/login',{email:'test@example.test',password:'incorrect-password'},{Origin:'https://www.eaglebytes.in','X-Forwarded-Host':'www.eaglebytes.in'});
+    assert.notEqual(forwardedOrigin.status,403,'same-origin API writes through the local Next proxy should pass the origin check');
 
     const robots=await request(port,'/robots.txt');
     assert.equal(robots.status,200);assert.equal(robots.headers['content-type'],'text/plain; charset=utf-8');
@@ -197,16 +235,16 @@ const stopChild=async child=>{
     assert.match(home.body,/twitter:card" content="summary_large_image"/);
     assert.match(home.body,/window\.SERVICE_DETAIL_PAGES=/);
     assert.match(home.body,/script defer src="\/analytics\.js"/);
-    assert.match(home.body,/hero-mobile-[a-f0-9]{12}\.mp4/);
-    assert.match(home.body,/data-video-src-desktop="\/media\/hero-720p-[a-f0-9]{12}\.mp4"/);
-    assert.doesNotMatch(home.body,/\ssrc="\/media\/hero-(?:mobile|720p)-/);
+    assert.match(home.body,/class="matrix-hero"/);
+    assert.match(home.body,/Engineering <span>Digital<\/span> Experiences/);
+    assert.doesNotMatch(home.body,/data-video-src-(?:mobile|desktop)="\/media\/hero-/);
     assert.doesNotMatch(home.body,/fonts\.googleapis\.com/);
     assert.match(home.body,/fonts\/archivo-latin-[a-f0-9]{12}\.woff2/);
-    assert.match(home.body,/href="\/style\.css"><link rel="stylesheet" href="\/site\.css"/);
-    assert.match(home.body,/<script defer src="\/lib\.js"><\/script><script defer src="\/site\.js"><\/script><script defer src="\/home\.js"><\/script>/);
+    assert.match(home.body,/href="\/style\.css"><link rel="stylesheet" href="\/site\.css"><link rel="stylesheet" href="\/matrix-hero\.css"/);
+    assert.match(home.body,/<script defer src="\/lib\.js"><\/script><script defer src="\/site\.js"><\/script><script defer src="\/home\.js"><\/script><script defer src="\/matrix-hero\.js"><\/script>/);
     assert.match(home.body,/window\.loadTagManager=function/);
     assert.doesNotMatch(home.body,/<script[^>]+src="https:\/\/www\.googletagmanager\.com\/gtm\.js/);
-    for(const asset of ['/style.css','/site.js','/analytics.js','/favicon.svg'])assert.equal((await request(port,asset)).status,200,`${asset} should remain publicly accessible`);
+    for(const asset of ['/style.css','/site.js','/analytics.js','/matrix-hero.css','/matrix-hero.js','/eaglebytes-logo-light.png','/eaglebytes-logo-dark.png','/favicon.svg'])assert.equal((await request(port,asset)).status,200,`${asset} should remain publicly accessible`);
     const services=await request(port,'/services');
     assertPublicPageMetadata('/services',services.body);
     assert.match(services.body,/"@type":"ItemList"/);assert.match(services.body,/"@type":"Service"/);
@@ -239,7 +277,7 @@ const stopChild=async child=>{
     assert.equal(unknownService.headers['x-robots-tag'],'noindex,nofollow,noarchive');
     const trappedContact=await postJson(port,'/api/contact',{website_confirm:'automated submission'});
     assert.equal(trappedContact.status,400,'the hidden anti-spam field should be rejected before persistence');
-    const demo=await request(port,'/demo/lazy-media-smoke/');
+    const demo=await request(port,'/demo/lazy-media-smoke');
     assert.equal(demo.status,200);
     assert.match(demo.body,/data-eb-src="media\/clip\.mp4"/);
     assert.match(demo.body,/data-eb-autoplay="true"/);
@@ -247,19 +285,19 @@ const stopChild=async child=>{
     assert.match(demo.body,/poster="\/media\/video-poster-placeholder\.svg"/);
     assert.match(demo.body,/HTMLMediaElement\.prototype\.play/);
     assert.doesNotMatch(demo.body,/\ssrc="media\/clip\.mp4"/);
-    const demoSlugs=fs.readdirSync(path.join(root,'public','demo'),{withFileTypes:true}).filter(entry=>entry.isDirectory()&&fs.existsSync(path.join(root,'public','demo',entry.name,'index.html'))).map(entry=>entry.name);
+    const demoSlugs=fs.readdirSync(path.join(root,'app','demo','content')).filter(name=>name.endsWith('.json')).map(name=>path.basename(name,'.json'));
     for(const slug of demoSlugs){
-      const response=await request(port,`/demo/${slug}/`);
+      const response=await request(port,`/demo/${slug}`);
       assert.equal(response.status,200,`${slug} demo should be publicly available`);
-      assertPublicPageMetadata(`/demo/${slug}/`,response.body,false);
-      assert.match(sitemap.body,new RegExp(`<loc>https:\\/\\/www\\.eaglebytes\\.in\\/demo\\/${regexEscape(slug)}\\/<\\/loc>`));
+      assertPublicPageMetadata(`/demo/${slug}`,response.body,false);
+      assert.match(sitemap.body,new RegExp(`<loc>https:\\/\\/www\\.eaglebytes\\.in\\/demo\\/${regexEscape(slug)}<\\/loc>`));
     }
-    const vellutoDemo=await request(port,'/demo/velluto/');
+    const vellutoDemo=await request(port,'/demo/velluto');
     assert.equal(vellutoDemo.status,200,'Velluto demo should load at its Eaglebytes URL');
-    assert.equal((await request(port,'/demo/velluto')).headers.location,'/demo/velluto/','Velluto URL without trailing slash should resolve canonically');
+    assert.equal((await request(port,'/demo/velluto/')).status,200,'Velluto demo should also load with a trailing slash');
     assert.equal((await request(port,'/demo/velluto/media/p-hazel.jpg')).status,200,'Velluto demo media should load locally');
     for(const[slug,filename]of [['kolibri-studio','inline-867a45c0aade.mp4'],['pardus-studio','inline-70a8898d7d76.mp4']]){
-      const actualDemo=await request(port,`/demo/${slug}/`);
+      const actualDemo=await request(port,`/demo/${slug}`);
       assert.equal(actualDemo.status,200,`${slug} demo should load`);
       assert.match(actualDemo.body,new RegExp(`data-eb-src="/demo/${slug}/media/${filename.replace(/\./g,'\\.')}"`));
       assert.match(actualDemo.body,/poster="\/demo\/media-posters\/demo-[a-f0-9]{12}\.webp"/);
@@ -272,6 +310,11 @@ const stopChild=async child=>{
     assert.equal(admin.headers['cache-control'],'no-store');assert.match(admin.body,/noindex,nofollow/);
     const unauthenticatedAdminApi=await request(port,'/api/admin/projects');
     assert.equal(unauthenticatedAdminApi.status,401);assert.equal(unauthenticatedAdminApi.headers['x-robots-tag'],'noindex,nofollow,noarchive');
+    const defaultSiteSettings=JSON.parse((await request(port,'/api/site-settings')).body);
+    assert.equal(defaultSiteSettings.brandName,'Eaglebytes');
+    assert.equal(defaultSiteSettings.brandColor,'#c2410c');
+    assert.equal(defaultSiteSettings.socialLinks.length,4);
+    assert.equal((await request(port,'/api/admin/site-settings')).status,401,'website settings must require admin access');
     for(const route of ['/account','/login','/register']){
       const privatePage=await request(port,route);
       assert.equal(privatePage.headers['x-robots-tag'],'noindex,nofollow,noarchive',`${route} should not be indexed`);
@@ -341,6 +384,19 @@ const stopChild=async child=>{
     const member=authDatabase.prepare('select id from users where email=?').get('archive-member@example.test');
     authDatabase.prepare("insert into subs(user_id,plan,status,ends_at,created_at) values(?,'monthly','active',?,?)").run(member.id,new Date(Date.now()-86400000).toISOString(),new Date().toISOString());
     authDatabase.close();
+    const websiteSettings={
+      brandName:'Example Studio',
+      footerDescription:'Independent web and software studio.',
+      brandColor:'#123abc',
+      socialLinks:[{platform:'instagram',url:'https://instagram.com/example-studio/'}]
+    };
+    const savedWebsiteSettings=await putJson(port,'/api/admin/site-settings',websiteSettings,{Cookie:adminCookie});
+    assert.equal(savedWebsiteSettings.status,200);
+    assert.deepEqual(JSON.parse(savedWebsiteSettings.body),websiteSettings);
+    assert.deepEqual(JSON.parse((await request(port,'/api/site-settings')).body),websiteSettings,'public website settings should reflect admin changes');
+    const invalidWebsiteSettings=await putJson(port,'/api/admin/site-settings',{...websiteSettings,socialLinks:[{platform:'instagram',url:'https://example.test/profile'}]},{Cookie:adminCookie});
+    assert.equal(invalidWebsiteSettings.status,400,'social links must use their platform domain');
+    assert.deepEqual(JSON.parse((await request(port,'/api/site-settings')).body),websiteSettings,'invalid updates must not overwrite saved settings');
     const archive=Buffer.from('504b0506000000000000000000000000000000000000','hex');
     assert.equal((await putBinary(port,`/api/admin/projects/${projectId}/archive`,archive)).status,401,'archive upload should require admin access');
     assert.equal((await putBinary(port,`/api/admin/projects/${projectId}/archive`,Buffer.alloc(22),{Cookie:adminCookie})).status,415,'non-ZIP uploads should be rejected');

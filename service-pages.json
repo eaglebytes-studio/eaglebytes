@@ -385,7 +385,7 @@
         "Prioritize changes that improve user experience and technical reliability.",
         "Retest and report actual responses without promising indexing or rank."
       ],
-      "technology": "The current Eaglebytes site uses a custom Node.js server, static HTML/CSS/JavaScript, a server-generated sitemap and optional IndexNow. Search Console and Bing access depend on owner permissions.",
+      "technology": "The current Eaglebytes site uses Next.js with a custom Node.js API, a server-generated sitemap and optional IndexNow. Search Console and Bing access depend on owner permissions.",
       "faqs": [
         {
           "question": "Can you guarantee a first-page ranking?",

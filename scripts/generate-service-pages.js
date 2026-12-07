@@ -42,23 +42,9 @@ ${list('How we work',page.process)}
 <section class="pcta"><a class="btn" href="${enquiry}">Request a written quote ↗</a><a class="link" href="/services">All services →</a></section>
 </article></main><footer id="foot"></footer><script defer src="/lib.js"></script><script defer src="/site.js"></script></body></html>`;
 }
-function updateServiceDirectory(){
-  const filename=path.join(root,'public','services.html');
-  const html=fs.readFileSync(filename,'utf8');
-  const start='<!-- service-detail-directory:start -->',end='<!-- service-detail-directory:end -->';
-  const links=data.pages.map(page=>`<li><a href="/services/${escapeHtml(page.slug)}">${escapeHtml(page.name)}</a></li>`).join('');
-  const directory=`${start}<h2>Explore specific services</h2><ul class="service-directory">${links}</ul>${end}`;
-  const marker=new RegExp(`${start.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}[\\s\\S]*?${end.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`);
-  if(!marker.test(html))throw new Error('Missing service directory markers in public/services.html');
-  fs.writeFileSync(filename,html.replace(marker,directory));
-}
 function main(){
   validate();
-  const output=path.join(root,'public','services');
-  fs.mkdirSync(output,{recursive:true});
-  for(const page of data.pages)fs.writeFileSync(path.join(output,`${page.slug}.html`),`${render(page)}\n`);
-  updateServiceDirectory();
-  console.log(`Generated ${data.pages.length} service landing pages.`);
+  console.log(`Validated ${data.pages.length} service landing pages for Next.js and Node.js rendering.`);
 }
 if(require.main===module)main();
 module.exports={render,validate};
