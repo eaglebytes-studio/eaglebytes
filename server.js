@@ -422,6 +422,17 @@ PUBLIC_STATIC_PAGES.push(...[...SERVICE_PAGES.values()].map(page=>({
 })));
 let lastKnownPublishedProjectPaths=[];
 const PRIVATE_PAGE_PATHS=new Set(['/admin','/account','/login','/register']);
+const publishedProjectPath=project=>{
+  if(typeof project?.slug!=='string'||!/^[\w-]+$/.test(project.slug))return null;
+  const title=String(project.title||'').trim();
+  const content=[project.summary,project.description]
+    .map(value=>String(value||'').replace(/\s+/g,' ').trim())
+    .filter(Boolean)
+    .join(' ');
+  if(title.length<3||content.length<40)return null;
+  return`/project/${project.slug}`
+};
+const validatedPublishedProjectPaths=rows=>[...new Set(rows.map(publishedProjectPath).filter(Boolean))];
 const xmlEscape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
 const HTML_BOOLEAN_ATTRIBUTES=new Set(['allowfullscreen','async','autofocus','autoplay','checked','controls','default','defer','disabled','formnovalidate','hidden','ismap','loop','multiple','muted','nomodule','novalidate','open','playsinline','readonly','required','reversed','selected']);
 const HTML_VOID_ELEMENTS=new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
@@ -651,8 +662,8 @@ async function handleRequest(req,res){try{
     if(pool&&!databaseInitializationComplete){
       for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'});
     }else try{
-      const rows=pool?(await pool.query('select slug from projects where published=1')).rows:db.prepare('select slug from projects where published=1').all();
-      lastKnownPublishedProjectPaths=[...new Set(rows.map(row=>row.slug).filter(slug=>typeof slug==='string'&&/^[\w-]+$/.test(slug)).map(slug=>`/project/${slug}`))];
+      const rows=pool?(await pool.query('select slug,title,summary,description from projects where published=1')).rows:db.prepare('select slug,title,summary,description from projects where published=1').all();
+      lastKnownPublishedProjectPaths=validatedPublishedProjectPaths(rows);
       for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'});
     }catch(error){
       console.error('Failed to include published projects in sitemap:',error.message);
