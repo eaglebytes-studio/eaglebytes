@@ -65,7 +65,12 @@ export default function HomeProjects() {
   }, []);
 
   return (
-    <section className="clc-showcase" id="work" aria-label="Selected work">
+    <section
+      className="clc-showcase"
+      id="work"
+      aria-label="Selected work"
+      style={slides.length ? { height: `${slides.length * 100}svh`, minHeight: '100svh' } : undefined}
+    >
       {loading ? <p className="clc-showcase__state" role="status">Loading projects…</p> : null}
       {error ? <p className="clc-showcase__state" role="alert">Projects could not be loaded. {error}</p> : null}
       {!loading && !error && !slides.length ? <p className="clc-showcase__state">No published projects are available.</p> : null}
@@ -77,6 +82,7 @@ export default function HomeProjects() {
           ink="var(--fg)"
           height="100svh"
           className="clc-project-carousel"
+          scrollDriven
         />
       ) : null}
     </section>

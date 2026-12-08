@@ -116,7 +116,8 @@ export default function CurvedLensCarousel({
   ink = '#f3ede4',
   height = '76svh',
   className = '',
-  onChange
+  onChange,
+  scrollDriven = false
 }) {
   const count = slides.length;
   const rootRef = React.useRef(null);
@@ -376,6 +377,18 @@ export default function CurvedLensCarousel({
       else return;
       event.preventDefault();
     };
+    const onScroll = () => {
+      const section = root.parentElement;
+      if (!scrollDriven || !section) return;
+      const scrollDistance = Math.max(0, section.offsetHeight - window.innerHeight);
+      const progress = scrollDistance
+        ? Math.max(0, Math.min(1, -section.getBoundingClientRect().top / scrollDistance))
+        : 0;
+      const nextTarget = progress * (count - 1);
+      if (Math.abs(nextTarget - target) < 0.001) return;
+      target = nextTarget;
+      kick();
+    };
     const onMotionChange = () => kick();
 
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -383,6 +396,11 @@ export default function CurvedLensCarousel({
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
     root.addEventListener('keydown', onKeyDown);
+    if (scrollDriven) {
+      window.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('resize', onScroll);
+      onScroll();
+    }
     reducedMotion.addEventListener('change', onMotionChange);
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -407,6 +425,10 @@ export default function CurvedLensCarousel({
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
       root.removeEventListener('keydown', onKeyDown);
+      if (scrollDriven) {
+        window.removeEventListener('scroll', onScroll);
+        window.removeEventListener('resize', onScroll);
+      }
       reducedMotion.removeEventListener('change', onMotionChange);
       textures.forEach(({ texture }) => {
         if (texture) gl.deleteTexture(texture);
@@ -414,7 +436,7 @@ export default function CurvedLensCarousel({
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
     };
-  }, [bend, count, slides]);
+  }, [bend, count, scrollDriven, slides]);
 
   const slide = slides[index] || slides[0];
   if (!slide) return null;
