@@ -15,7 +15,7 @@ function getProjectImage(project) {
   return VIDEO_POSTER;
 }
 
-function toSlides(projects) {
+function toSlides(projects, fallback = false) {
   const featured = projects
     .filter((project) => project.featured)
     .sort((a, b) => (a.sort || 0) - (b.sort || 0) || b.id - a.id);
@@ -25,7 +25,12 @@ function toSlides(projects) {
     title: project.title,
     caption: project.summary || 'A project by Eaglebytes.',
     image: getProjectImage(project),
-    alt: `${project.title} project preview`
+    alt: `${project.title} project preview`,
+    href: (fallback || project.fallback) && project.demo_url
+      ? project.demo_url
+      : project.slug
+        ? `/project/${encodeURIComponent(project.slug)}`
+        : ''
   }));
 }
 
@@ -48,7 +53,7 @@ export default function HomeProjects() {
           throw new Error('The project service returned an invalid response.');
         }
         if (active) {
-          setSlides(toSlides(payload.projects));
+          setSlides(toSlides(payload.projects, payload.fallback === true));
         }
       } catch (loadError) {
         console.error('Homepage projects could not be loaded:', loadError);

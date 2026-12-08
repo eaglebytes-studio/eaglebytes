@@ -254,6 +254,7 @@ export default function CurvedLensCarousel({
     let introStart = -1;
     let dragging = false;
     let dragX = 0;
+    let dragY = 0;
     let dragPosition = 0;
     let lastX = 0;
     let lastTime = 0;
@@ -343,10 +344,27 @@ export default function CurvedLensCarousel({
       kick();
     };
 
+    const projectAt = (clientX, clientY) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      const step = cardWidth + gap;
+      const slideIndex = wrap(Math.round(position + (x - width / 2) / step), count);
+      const distance = offsetOf(slideIndex, position, count);
+      const centerXOffset = distance * step;
+      const clipX = centerXOffset / (width / 2);
+      const centerX = width / 2 + centerXOffset * (1 - 0.06 * bend * clipX * clipX);
+      const centerY = heightPx / 2 - (width < 640 ? 0.3 : 0.15) * heightPx / 2;
+      const cardHeightAtX = cardHeight * (1 + bend * clipX * clipX);
+      if (Math.abs(x - centerX) > cardWidth / 2 || Math.abs(y - centerY) > cardHeightAtX / 2) return -1;
+      return slideIndex;
+    };
+
     const onPointerDown = (event) => {
       if (event.button !== 0) return;
       dragging = true;
       dragX = lastX = event.clientX;
+      dragY = event.clientY;
       lastTime = event.timeStamp;
       dragPosition = position;
       flick = 0;
@@ -354,7 +372,10 @@ export default function CurvedLensCarousel({
       kick();
     };
     const onPointerMove = (event) => {
-      if (!dragging) return;
+      if (!dragging) {
+        canvas.style.cursor = projectAt(event.clientX, event.clientY) >= 0 ? 'pointer' : 'grab';
+        return;
+      }
       const step = cardWidth + gap;
       position = dragPosition - (event.clientX - dragX) / step;
       const dt = Math.max(1, event.timeStamp - lastTime) / 1000;
@@ -371,7 +392,20 @@ export default function CurvedLensCarousel({
       velocity = flick;
       kick();
     };
+    const onClick = (event) => {
+      if (event.type !== 'pointerup' || Math.hypot(event.clientX - dragX, event.clientY - dragY) > 8) return;
+      const slideIndex = projectAt(event.clientX, event.clientY);
+      if (slideIndex < 0) return;
+      const href = slides[slideIndex]?.href;
+      if (href) window.location.assign(href);
+    };
     const onKeyDown = (event) => {
+      if (event.key === 'Enter') {
+        const href = slides[wrap(Math.round(position), count)]?.href;
+        if (href) window.location.assign(href);
+        event.preventDefault();
+        return;
+      }
       if (event.key === 'ArrowRight') goRef.current(1);
       else if (event.key === 'ArrowLeft') goRef.current(-1);
       else return;
@@ -395,6 +429,7 @@ export default function CurvedLensCarousel({
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('pointerup', onClick);
     root.addEventListener('keydown', onKeyDown);
     if (scrollDriven) {
       window.addEventListener('scroll', onScroll, { passive: true });
@@ -424,6 +459,7 @@ export default function CurvedLensCarousel({
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('pointerup', onClick);
       root.removeEventListener('keydown', onKeyDown);
       if (scrollDriven) {
         window.removeEventListener('scroll', onScroll);

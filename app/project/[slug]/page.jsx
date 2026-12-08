@@ -36,7 +36,7 @@ const getProject = cache(async (slug) => {
 
   const apiOrigin = process.env.BACKEND_URL
     || (process.env.VERCEL === '1'
-      ? `https://${process.env.VERCEL_URL || new URL(SITE_URL).host}`
+      ? new URL(SITE_URL).origin
       : `http://127.0.0.1:${process.env.BACKEND_PORT || '3001'}`);
   const url = `${apiOrigin}/api/projects/${encodeURIComponent(slug)}`;
 
