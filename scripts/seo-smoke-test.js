@@ -10,6 +10,11 @@ const {DatabaseSync}=require('node:sqlite');
 
 const root=path.resolve(__dirname,'..');
 const serviceGenerator=require('./generate-service-pages');
+const demoSlugs=fs.readdirSync(path.join(root,'app','demo','content'))
+  .filter(name=>name.endsWith('.json'))
+  .map(name=>path.basename(name,'.json'))
+  .sort();
+const temporaryDemoSlug='lazy-media-smoke';
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'eaglebytes-seo-test-'));
 const portServer=http.createServer();
 const request=(port,url,headers={})=>new Promise((resolve,reject)=>{
@@ -47,6 +52,20 @@ const findHtmlFiles=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=
   const file=path.join(dir,entry.name);
   return entry.isDirectory()?findHtmlFiles(file):entry.isFile()&&entry.name.toLowerCase().endsWith('.html')?[file]:[];
 });
+const sitemapLocations=xml=>{
+  const rootMatch=xml.match(/^<\?xml version="1\.0" encoding="UTF-8"\?>\s*<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">([\s\S]*)<\/urlset>\s*$/);
+  assert.ok(rootMatch,'sitemap must be a complete XML document with the sitemap namespace');
+  const body=rootMatch[1];
+  const urlNodes=[...body.matchAll(/<url>([\s\S]*?)<\/url>/g)];
+  assert.ok(urlNodes.length,'sitemap must contain URL elements');
+  assert.equal(body.replace(/<url>[\s\S]*?<\/url>/g,'').trim(),'','sitemap must not contain malformed URL elements or text');
+  return urlNodes.map(([,node])=>{
+    const match=node.trim().match(/^<loc>([^<>]*)<\/loc>(?:<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>)?(?:<changefreq>(?:always|hourly|daily|weekly|monthly|yearly|never)<\/changefreq>)?(?:<priority>(?:0(?:\.\d+)?|1(?:\.0+)?)<\/priority>)?$/);
+    assert.ok(match,'each sitemap URL element must contain one well-formed location and valid optional metadata');
+    assert.doesNotMatch(match[1],/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-f]+;)/i,'sitemap locations must use valid XML entities');
+    return match[1];
+  });
+};
 const collectOutput=child=>{
   const chunks=[];
   child.stdout.on('data',chunk=>chunks.push(chunk.toString()));
@@ -79,6 +98,7 @@ const stopChild=async child=>{
   const port=await getPort();
   assert.deepEqual(findHtmlFiles(path.join(root,'public')),[],'public pages and demos must not depend on checked-in HTML files');
   const vercelConfig=JSON.parse(fs.readFileSync(path.join(root,'vercel.json'),'utf8'));
+  assert.equal(fs.existsSync(path.join(root,'public','sitemap.xml')),false,'Vercel must not serve a static sitemap ahead of the dynamic Node endpoint');
   const vercelFunction=vercelConfig.functions['api/server.js'];
   assert.equal(typeof vercelFunction.includeFiles,'string','Vercel includeFiles must be a supported glob string');
   for(const includedFile of ['server.js','service-pages.json','published-projects-fallback.json','content/site-pages.json','app/demo/content/*.json','public/robots.txt']){
@@ -88,6 +108,8 @@ const stopChild=async child=>{
   for(const route of ['/api/:path*','/demo/:slug','/sitemap.xml','/robots.txt','/__site-config.js','/uploads/:file','/:key.txt']){
     assert.ok(rewriteSources.has(route),`Vercel must preserve the backend route ${route}`)
   }
+  const sitemapRewrite=vercelConfig.rewrites.find(rewrite=>rewrite.source==='/sitemap.xml');
+  assert.equal(sitemapRewrite.destination,'/api/server?__path=/sitemap.xml','the sitemap must use the existing Node endpoint rewrite');
   assert.equal(rewriteSources.has('/'),false,'Next.js must serve the homepage rather than the legacy request handler');
   const missingVercelSecret=spawnSync(process.execPath,['-e',"try{require('./server.js')}catch(error){console.log(error.message)}"],{
     cwd:root,encoding:'utf8',env:{...process.env,VERCEL:'1',JWT_SECRET:''}
@@ -95,11 +117,11 @@ const stopChild=async child=>{
   assert.equal(missingVercelSecret.status,0,'missing Vercel configuration must throw without terminating the serverless worker');
   assert.match(missingVercelSecret.stdout,/Set JWT_SECRET/);
   const serviceData=JSON.parse(fs.readFileSync(path.join(root,'service-pages.json'),'utf8'));
-  const staticSitemap=fs.readFileSync(path.join(root,'public','sitemap.xml'),'utf8');
-  const staticSitemapPaths=new Set([...staticSitemap.matchAll(/<loc>https:\/\/www\.eaglebytes\.in(\/[^<]*)?<\/loc>/g)].map(match=>match[1]||'/'));
-  for(const route of ['/','/about','/services','/solutions','/portfolio','/pricing','/privacy-policy','/terms-of-service',...serviceData.pages.map(service=>`/services/${service.slug}`)]){
-    assert.ok(staticSitemapPaths.has(route),`checked-in sitemap should include ${route}`);
-  }
+  const expectedStaticPaths=['/','/about','/services','/solutions','/portfolio','/pricing','/privacy-policy','/terms-of-service',...serviceData.pages.map(service=>`/services/${service.slug}`)];
+  const expectedStaticLocs=expectedStaticPaths.map(route=>`https://www.eaglebytes.in${route==='/'?'/':route}`);
+  const expectedDemoLocs=demoSlugs.map(slug=>`https://www.eaglebytes.in/demo/${slug}`);
+  assert.equal(expectedStaticLocs.length,21,'the existing sitemap inventory must retain all 21 static URLs');
+  assert.equal(expectedDemoLocs.length,10,'the demo content source must contain exactly 10 expected demo URLs');
   serviceGenerator.validate();
   const escapedService=serviceGenerator.render({...serviceData.pages[0],intro:'<script>alert("x")</script>'});
   assert.doesNotMatch(escapedService,/<script>alert/,'service content must not inject executable markup');
@@ -153,10 +175,10 @@ const stopChild=async child=>{
   fs.mkdirSync(path.join(temp,'scripts'),{recursive:true});
   fs.cpSync(path.join(root,'app','demo','content'),path.join(temp,'app','demo','content'),{recursive:true});
   fs.copyFileSync(path.join(root,'content','site-pages.json'),path.join(temp,'content','site-pages.json'));
-  const demoTestDir=path.join(temp,'public','demo','lazy-media-smoke');
+  const demoTestDir=path.join(temp,'public','demo',temporaryDemoSlug);
   fs.mkdirSync(demoTestDir,{recursive:true});
-  fs.writeFileSync(path.join(temp,'app','demo','content','lazy-media-smoke.json'),JSON.stringify({
-    slug:'lazy-media-smoke',title:'Demo video test',description:'Converted demo media smoke test',
+  fs.writeFileSync(path.join(temp,'app','demo','content',`${temporaryDemoSlug}.json`),JSON.stringify({
+    slug:temporaryDemoSlug,title:'Demo video test',description:'Converted demo media smoke test',
     htmlAttrs:{lang:'en'},meta:[],bodyAttrs:{},styles:[],scripts:[],
     children:[{tag:'video',attrs:{src:'media/clip.mp4',autoplay:true,muted:true,preload:'auto'},children:[]}]
   }));
@@ -218,6 +240,14 @@ const stopChild=async child=>{
     assert.equal(sitemap.status,200);assert.match(sitemap.headers['content-type'],/application\/xml/);
     assert.match(sitemap.body,/<urlset[^>]+sitemaps\.org\/schemas\/sitemap/);assert.match(sitemap.body,/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
     assert.doesNotMatch(sitemap.body,/\/(admin|account|login|register)(?:<|\/)/);
+    const sitemapLocs=sitemapLocations(sitemap.body);
+    assert.equal(new Set(sitemapLocs).size,sitemapLocs.length,'sitemap locations must be unique');
+    assert.ok(sitemapLocs.every(location=>location.startsWith('https://www.eaglebytes.in/')),'sitemap locations must use the canonical HTTPS host');
+    assert.doesNotMatch(sitemap.body,/\/api\/projects|[?&](?:q|filter)=/,'API and search URLs must not appear in the sitemap');
+    for(const location of expectedStaticLocs)assert.ok(sitemapLocs.includes(location),`dynamic sitemap should retain static URL ${location}`);
+    const actualDemoLocs=sitemapLocs.filter(location=>location.startsWith('https://www.eaglebytes.in/demo/')).sort();
+    assert.ok(expectedDemoLocs.every(location=>actualDemoLocs.includes(location)),'dynamic sitemap should retain all 10 demo URLs from the JSON content source');
+    assert.deepEqual(actualDemoLocs.filter(location=>!expectedDemoLocs.includes(location)),[`https://www.eaglebytes.in/demo/${temporaryDemoSlug}`],'only the isolated media-test fixture may supplement the 10 production demo URLs');
 
     const home=await request(port,'/');
     assert.equal(home.status,200);assert.match(home.body,/<link rel="canonical" href="https:\/\/www\.eaglebytes\.in\/">/);
@@ -334,11 +364,24 @@ const stopChild=async child=>{
     database.prepare('update projects set source_code=?,prompt=? where id=?').run('export const answer = 42;','Build a safe sample project.',projectId);
     const fallbackProjects=JSON.parse(fs.readFileSync(path.join(root,'published-projects-fallback.json'),'utf8'));
     for(const project of fallbackProjects)insertProject.run(project.slug,project.title,project.category,project.summary,project.summary,1,1,project.sort,new Date().toISOString());
-    insertProject.run('velluto-soft-serve','Velluto Soft Serve','Food & Beverage','A local demo cover test.','A local demo cover test.',1,1,0,new Date().toISOString());
+    const localCoverProjectSlug='velluto-soft-serve';
+    insertProject.run(localCoverProjectSlug,'Velluto Soft Serve','Food & Beverage','A local demo cover test.','A local demo cover test.',1,1,0,new Date().toISOString());
     const manifest=JSON.parse(fs.readFileSync(path.join(root,'public','media','optimized','manifest.json'),'utf8'));
     const sourceFile=Object.keys(manifest.sources)[0];
     database.prepare('insert into media(project_id,kind,file,pos) values(?,?,?,?)').run(projectId,'video',sourceFile,0);
     insertProject.run('seo-draft','Unpublished draft','Private category','Draft summary.','Draft description.',0,1,0,new Date().toISOString());
+    insertProject.run('unsafe/slug','Invalid route project','Public category','This is a sufficiently long summary for an otherwise public project.','Project details.',1,1,0,new Date().toISOString());
+    insertProject.run('empty-content','Empty content project','Public category','','',1,1,0,new Date().toISOString());
+    insertProject.run('short-content','Short content project','Public category','Too short.','',1,1,0,new Date().toISOString());
+    const expectedEligibleProjectLocs=database.prepare('select slug,title,summary,description from projects where published=1').all()
+      .filter(project=>{
+        const content=[project.summary,project.description].map(value=>String(value||'').replace(/\s+/g,' ').trim()).filter(Boolean).join(' ');
+        return typeof project.slug==='string'&&/^[\w-]+$/.test(project.slug)&&String(project.title||'').trim().length>=3&&content.length>=40;
+      })
+      .map(project=>`https://www.eaglebytes.in/project/${project.slug}`)
+      .sort();
+    const expectedProductionProjectLocs=[...fallbackProjects.map(project=>`https://www.eaglebytes.in/project/${project.slug}`),`https://www.eaglebytes.in/project/${localCoverProjectSlug}`].sort();
+    assert.equal(expectedProductionProjectLocs.length,10,'production project fixtures should contain exactly 10 projects');
     database.close();
     const unpublished=await request(port,'/project/seo-draft');
     assert.equal(unpublished.status,404);assert.doesNotMatch((await request(port,'/sitemap.xml')).body,/\/project\/seo-draft/);
@@ -367,9 +410,10 @@ const stopChild=async child=>{
     assert.match(projectData.media[0].optimization.mobile.url,/^\/media\/optimized\/.*-mobile-[a-f0-9]{12}\.mp4$/);
     assert.match(projectData.media[0].optimization.poster.url,/^\/media\/optimized\/.*-poster-[a-f0-9]{12}\.webp$/);
     const projectList=JSON.parse((await request(port,'/api/projects')).body);
+    assert.equal(projectList.projects.some(item=>item.slug==='seo-draft'),false,'unpublished private/draft projects must not be returned by the public API');
     assert.equal(projectList.projects.find(item=>item.slug==='seo-smoke').cover.optimization.sourceBytes,manifest.sources[sourceFile].sourceBytes);
     const localCovers=new Map([
-      ['velluto-soft-serve','/demo/velluto/media/p-choco.jpg'],
+      [localCoverProjectSlug,'/demo/velluto/media/p-choco.jpg'],
       ['natural-coffee','/demo/media-posters/demo-6891fcd9c656.webp'],
       ['zahrya-kunafa','/demo/media-posters/demo-4fb3b2ce0cb2.webp'],
       ['tavola','/demo/tavola/dishes/dish-01.webp'],
@@ -436,7 +480,27 @@ const stopChild=async child=>{
     const revalidatedProject=await request(port,'/project/seo-smoke',{'If-Modified-Since':new Date().toUTCString()});
     assert.equal(revalidatedProject.status,200);
     const updatedSitemap=await request(port,'/sitemap.xml');
-    assert.match(updatedSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/project\/seo-smoke<\/loc>/);
+    const updatedSitemapLocs=sitemapLocations(updatedSitemap.body);
+    const actualProjectLocs=updatedSitemapLocs.filter(location=>location.startsWith('https://www.eaglebytes.in/project/')).sort();
+    assert.deepEqual(actualProjectLocs,expectedEligibleProjectLocs,'sitemap project URLs must match only eligible published fixture rows');
+    const productionInventory=updatedSitemapLocs.filter(location=>location!==`https://www.eaglebytes.in/demo/${temporaryDemoSlug}`&&location!=='https://www.eaglebytes.in/project/seo-smoke');
+    assert.equal(productionInventory.length,41,'production sitemap inventory must contain exactly 41 URLs after excluding two synthetic test fixtures');
+    assert.equal(new Set(productionInventory).size,41,'production sitemap inventory must contain 41 unique URLs');
+    const productionStaticLocs=productionInventory.filter(location=>!location.includes('/demo/')&&!location.includes('/project/')).sort();
+    assert.deepEqual(productionStaticLocs,expectedStaticLocs.sort(),'production sitemap must preserve all 21 existing static URLs');
+    const productionDemoLocs=productionInventory.filter(location=>location.includes('/demo/')).sort();
+    assert.deepEqual(productionDemoLocs,expectedDemoLocs,'production sitemap must contain exactly the 10 demo URLs');
+    const productionProjectLocs=productionInventory.filter(location=>location.includes('/project/')).sort();
+    assert.deepEqual(productionProjectLocs,expectedProductionProjectLocs,'production sitemap must contain exactly the 10 published production project URLs');
+    assert.doesNotMatch(updatedSitemap.body,/\/project\/(seo-draft|unsafe\/slug|empty-content|short-content)/,'private, unpublished, invalid and incomplete projects must be excluded');
+    const projectUrlBlocks=[...updatedSitemap.body.matchAll(/<url>([\s\S]*?)<\/url>/g)].filter(([,block])=>block.includes('/project/'));
+    for(const[,block]of projectUrlBlocks)assert.doesNotMatch(block,/<lastmod>/,'project lastmod must be omitted without a reliable modified date');
+    for(const location of actualProjectLocs){
+      const route=new URL(location).pathname;
+      const publicProject=await request(port,route);
+      assert.equal(publicProject.status,200,`${route} listed in the sitemap must be publicly accessible`);
+      assert.match(publicProject.body,new RegExp(`<link rel="canonical" href="${regexEscape(location)}">`));
+    }
     const heroPoster=await request(port,'/media/hero-poster-4d6250b3bf44.webp');
     assert.equal(heroPoster.status,200);assert.match(heroPoster.headers['cache-control'],/max-age=31536000, immutable/);
     const font=await request(port,'/fonts/archivo-latin-8f704806dbed.woff2');
@@ -480,9 +544,14 @@ class Pool{
     const mode=process.env.MOCK_PG_MODE;
     if(mode==='published-cache'){
       if(sql.toLowerCase().includes('create table')){fs.writeFileSync('db-initialized','ready');return{rows:[],rowCount:0}}
-      if(sql.toLowerCase().includes('select slug from projects where published=1')){
+      if(sql.toLowerCase().includes('select slug,title,summary,description from projects where published=1')){
         if(fs.existsSync('db-offline')){const error=new Error('The account or project has exceeded the quota');error.code='53000';throw error}
-        return{rows:[{slug:'known-validated-test-project'},{slug:'unsafe/slug'}],rowCount:2}
+        return{rows:[
+          {slug:'known-validated-test-project',title:'Known validation project',summary:'A verified public project with enough descriptive content for a meaningful detail page.',description:'A clear project description.'},
+          {slug:'known-validated-test-project',title:'Known validation project',summary:'A verified public project with enough descriptive content for a meaningful detail page.',description:'A clear project description.'},
+          {slug:'unsafe/slug',title:'Unsafe route project',summary:'A verified public project with enough descriptive content for a meaningful detail page.',description:'A clear project description.'},
+          {slug:'empty-content',title:'Empty content project',summary:'',description:''}
+        ],rowCount:4}
       }
     }
     if(mode==='startup-pending'){
@@ -583,17 +652,19 @@ module.exports={Pool};
     assert.equal(fallbackReady,true);
     assert.equal(await waitForFile(path.join(temp,'db-initialized')),true,'test database schema should initialize');
     let validatedSitemap;
+    const validatedProjectSlug='known-validated-test-project';
     for(let i=0;i<80;i++){
       validatedSitemap=await request(port,'/sitemap.xml');
-      if(validatedSitemap.body.includes('/project/known-validated-test-project'))break;
+      if(validatedSitemap.body.includes(`/project/${validatedProjectSlug}`))break;
       await new Promise(resolve=>setTimeout(resolve,10));
     }
-    assert.match(validatedSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/project\/known-validated-test-project<\/loc>/);
+    const validatedProjectLocs=sitemapLocations(validatedSitemap.body).filter(location=>location.startsWith('https://www.eaglebytes.in/project/'));
+    assert.deepEqual(validatedProjectLocs,[`https://www.eaglebytes.in/project/${validatedProjectSlug}`],'duplicate, invalid and incomplete database rows must produce only one eligible project URL');
     assert.doesNotMatch(validatedSitemap.body,/\/project\/unsafe\/slug/);
     fs.writeFileSync(path.join(temp,'db-offline'),'offline');
     const fallbackSitemap=await request(port,'/sitemap.xml');
     assert.equal(fallbackSitemap.status,200);
-    assert.match(fallbackSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/project\/known-validated-test-project<\/loc>/);
+    assert.ok(fallbackSitemap.body.includes(`https://www.eaglebytes.in/project/${validatedProjectSlug}`),'database outage should retain the previously validated published URL');
     assert.doesNotMatch(fallbackSitemap.body,/\/project\/unsafe\/slug/);
     assert.match((await waitForOutput(fallbackOutput,output=>output.includes('Failed to include published projects in sitemap'))),/quota/);
     console.log('SEO/media smoke checks passed: database-independent startup, static SEO assets, privacy-safe diagnostics, published-URL sitemap fallback, auth headers, analytics, media delivery, caching, gzip, validators, ranges and redirects.');
