@@ -1,5 +1,44 @@
 # EagleBytes project status
 
+## Production recovery checkpoint — 9 December 2026
+
+### Current release and production identity
+
+- PR [#2](https://github.com/eaglebytes-studio/eaglebytes/pull/2) is still OPEN from `fix/project-page-h1` to `main`, at head `d2ef48668f6ab1c4931adfd92f3435f14ebabf16`. GitHub reports MERGEABLE. Vercel and Vercel Preview Comments checks both pass; no approving review is recorded. No merge or deployment was performed.
+- The PR currently changes six files: `PROJECT_STATUS.md`, `app/project/[slug]/page.jsx`, `components/SitePage.jsx`, `components/SitePageEffects.jsx`, `scripts/seo-smoke-test.js`, and `server.js`.
+- The current Vercel production deployment is `dpl_GsTgs9jorz5vxUqxna7ZgeXAKC5Q`, URL `https://eaglebytes-o31yjv9x3-aarovia1.vercel.app/`, status READY, target production, source Git, branch `main`, SHA `ef7f0afae08b6d6fd019c6975721970bd6bb95f7`, created 2026-12-08 21:07:04 +05:30. The `www.eaglebytes.in` and apex aliases resolve to this deployment. Its `gitDirty` marker is absent. Inspecting the canonical URL resolves to the same deployment.
+- The recorded earlier production rollback reference is `dpl_DXfMPQGzG372HSR6J7yfqbEJ322t` (`https://eaglebytes-l4f1a689e-aarovia1.vercel.app/`), READY/production, branch `deploy/render-neon-r2`, SHA `37f92491fc41f292733fe50d782d790c0b2d0952`, with `gitDirty=1`. Refresh the rollback snapshot immediately before any separately approved release. No rollback was performed.
+- A read-only Vercel environment-name listing confirmed that `MEDIA_PUBLIC_URL` is configured for production. Its value and all other secret values were not requested or read.
+
+### Live production verification
+
+- **PASS:** Homepage HTTP 200, canonical host correct, one H1, three valid JSON-LD blocks, and three visible contact/request CTAs.
+- **PASS:** Apex redirects permanently to `https://www.eaglebytes.in/` with HTTP 308.
+- **PASS:** `/robots.txt` returns HTTP 200 and permits general crawling while disallowing `/api/`, `/admin`, `/account`, `/login`, and `/register`.
+- **PASS:** `/sitemap.xml` is valid XML with exactly 41 unique canonical URLs: 21 static URLs, 10 demo URLs, and 10 published project URLs. The expected inventory is preserved; `/api/projects` returns the 10 eligible published projects.
+- **PASS:** All 13 service pages and all 10 demo pages return HTTP 200.
+- **FAIL:** All 10 published project pages return HTTP 200 with correct self-canonicals and no accidental `noindex`, but **0/10 have a meaningful H1 in initial server-rendered HTML**. Each has four valid JSON-LD blocks. The existing production verifier passed the sitemap/API inventory assertions and then failed at `/project/velluto-soft-serve`: no non-empty initial-HTML H1. The H1 fix is not in the active production deployment.
+- **PASS:** Homepage and a representative project page were visually checked against the local production build at desktop, tablet, and mobile widths. Project media rendered after correcting the local test setup. No layout overflow or clipping was observed. This is not a per-page visual check of all 10 projects.
+- **PENDING:** During the local visual run, the Next.js server logged `ECONNRESET` while proxying `/api/site-settings` and `/api/projects` to production. The public endpoints were checked independently; dynamic local proxy behavior was not verified, and screenshots used available fallback content.
+- **PENDING:** The homepage exposes request/contact CTAs, but no production enquiry was submitted. Its initial HTML has no `<form>` element; form behavior, lead persistence, and analytics receipt were not tested. No conversion event was generated.
+- **PENDING:** IndexNow runtime key/submission acceptance and Google/Bing indexing outcomes remain unverified.
+
+### Media DNS and delivery investigation
+
+- The media hostname found in production configuration and upload redirects is `br-dawn-smoke-bbm2orxk.storage.c-15.us-east-1.aws.neon.tech`. Its authoritative CNAME points to `storage.c-15.us-east-1.aws.neon.tech`; the storage-zone authorities return three A records and no AAAA record. Public recursive resolvers and the authoritative DNS respond successfully. This environment's default resolver returns **REFUSED**, not NXDOMAIN.
+- Production `/uploads/...` redirects to the Neon storage hostname without a signed query string. Production CSP permits the media origin. TLS certificate validation succeeds; the sampled object returns HTTP 200 with the expected image MIME type. All 10 project media objects tested (3 images, 7 videos) returned HTTP 200. The tested storage CORS response permits the request origin.
+- Project media uses ordinary image/video elements rather than Next.js image optimization. No production media/DNS failure was reproduced. Available Vercel logs included three error-level `/api/projects` request records with HTTP 200; their messages were not classified as media/DNS errors. Vercel build logs show a successful build, with a Node engine-range warning.
+- **Root cause of the observed local media failure:** the machine's resolver refuses the Neon hostname; the first local build also lacked `MEDIA_PUBLIC_URL`, so its generated CSP did not permit the media origin. With the production media origin present in the local build and a temporary, test-only Chromium hostname mapping, the media rendered at the checked viewports without a resource or certificate error. No DNS, Vercel, Neon, database, or production configuration change is indicated.
+- **Recovery decision:** no corrective production patch is justified by current evidence. Existing project art appears when a project has no media, and video elements have a poster fallback; image elements do not have a dedicated load-error fallback. If a real production/user-network failure is later confirmed, consider a zero-cost image fallback to existing local artwork or a same-origin media path, after isolating its cause. No media assets or database records were modified.
+
+### Validation, blockers, and next action
+
+- **PASS:** `npm run test:seo`, `npm run build`, `node --check server.js`, `node --check scripts/seo-smoke-test.js`, and `git diff --check`.
+- **FAIL:** Existing live production SEO verifier, specifically the missing project H1 described above. No automatic rollback was attempted.
+- **BLOCKED:** Production release remains behind the separate merge/deployment approval boundary. Although the PR is mergeable and its reported checks pass, the live H1 requirement is not satisfied until an approved merge is deployed and the production verifier passes.
+- **PENDING:** Keep the next LLM SEO/GEO/AEO implementation phase gated until the H1 fix is deployed through Git integration and verified in production. No feature branch or implementation for that phase was created here.
+- This checkpoint was updated only in the isolated worktree. It was not committed or pushed. The original dirty worktree was not modified; no merge, deployment, rollback, DNS/settings change, or production enquiry occurred.
+
 ## Production platform verification — 9 December 2026, 20:51 +05:30
 
 ### Actual production platform and rollback snapshot
