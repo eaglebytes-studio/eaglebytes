@@ -1,5 +1,29 @@
 # EagleBytes project status
 
+## Production platform verification — 9 December 2026, 20:51 +05:30
+
+### Actual production platform and rollback snapshot
+
+- DNS: `www.eaglebytes.in` is a CNAME to `2a56bded9ec75cf8.vercel-dns-017.com`; `eaglebytes.in` resolves to `216.198.79.1`. Nameservers are `ns33.domaincontrol.com` and `ns34.domaincontrol.com`. No DNS records were changed.
+- HTTPS `www.eaglebytes.in` responds with `Server: Vercel`, `X-Vercel-Id`, and `X-Vercel-Cache`; the apex redirects to `https://www.eaglebytes.in/` with HTTP 308. This establishes Vercel as the current canonical-domain serving platform, not Render.
+- Vercel project `eaglebytes` is linked to `eaglebytes-studio/eaglebytes`, root `.`, production branch `main`. The current READY production deployment is `dpl_GsTgs9jorz5vxUqxna7ZgeXAKC5Q` (`https://eaglebytes-o31yjv9x3-aarovia1.vercel.app`), source `git`, ref `main`, SHA `ef7f0afae08b6d6fd019c6975721970bd6bb95f7`, created 2026-12-08 21:07:04 +05:30, with no dirty marker. A merge of PR #2 into `main` will update this Vercel project's production branch; no deployment was triggered during this review.
+- `render.yaml` describes a free Render web service, but its dashboard auto-deploy setting was not accessible. No Render deployment workflow was found in the repository. Do not treat Render as the canonical production platform or assume a merge independently triggers a Render deployment.
+- Pre-release rollback target to refresh immediately before any separately approved merge: current production deployment `dpl_GsTgs9jorz5vxUqxna7ZgeXAKC5Q`. If rollback is explicitly approved after release, use that saved deployment in Vercel; do not make a CLI/dirty-worktree deployment.
+
+### H1 release gate and production checks
+
+- PR [#2](https://github.com/eaglebytes-studio/eaglebytes/pull/2) is OPEN from `fix/project-page-h1`, head `ea45bf64425c501bb0208f8e1153efe7ffcde999`. GitHub reports `MERGEABLE` / `CLEAN`; Vercel and Vercel Preview Comments passed. Six PR files are the project page/data handoff, shared page/effect components, Node fallback renderer, SEO smoke assertion and this status file. No merge occurred.
+- Production `/project/velluto-soft-serve` currently returns HTTP 200 and the correct canonical, but **zero H1 elements**. The fix is therefore not production-verified and is still required.
+- Local built Next.js initial HTML for that route returned HTTP 200 with exactly one visible server-rendered `Velluto Soft Serve` H1 and the expected canonical. The Vercel preview requires login, so its protected response was not used as content evidence.
+- Production `/sitemap.xml` returned HTTP 200 with 41 unique URLs, including all 13 service pages. `/robots.txt` returned HTTP 200. All 13 production service routes returned HTTP 200 with one H1 and the matching canonical.
+- `npm run test:seo`, `npm run build`, `node --check server.js`, `node --check scripts/seo-smoke-test.js`, and `git diff origin/main...HEAD --check` passed.
+- Desktop/mobile visual inspection was attempted, but the integrated browser connection timed out. No CSS or responsive rules changed, but visual regression is **not verified**.
+- The original worktree is preserved at branch `deploy/render-neon-r2`, HEAD `37f92491fc41f292733fe50d782d790c0b2d0952`, with 28 pre-existing status entries and nothing staged.
+
+### Advanced AI SEO phase is gated
+
+Do not create the separate AI SEO plan/branch or implement additional features until the H1 fix has been merged through the approved process and production H1 verification passes. The later audit should assess optional `llms.txt` (without implying ranking/citation guarantees), entity consistency, service answer content, evidence-backed case studies, commercial keyword mapping, internal links, lead funnel measurement, consent-safe GA4/AI referral measurement, IndexNow runtime and eligibility for local SEO. No paid services, fabricated claims, reviews, backlinks, DNS or hosting changes are approved.
+
 ## Safe release review checkpoint — 9 December 2026
 
 PR [#2](https://github.com/eaglebytes-studio/eaglebytes/pull/2) is open from `fix/project-page-h1` to `main`. The previously reviewed revision was mergeable with no conflicts and both reported GitHub checks passed. This follow-up adds the missing Next.js SSR data handoff discovered during local integration testing; GitHub checks must pass again on the final pushed revision before merge. No merge or deployment was performed during this review.
