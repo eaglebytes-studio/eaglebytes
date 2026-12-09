@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import sitePages from '../../../content/site-pages.json';
 import serviceData from '../../../service-pages.json';
 import SitePage from '../../../components/SitePage';
+import publishedProjectFallback from '../../../published-projects-fallback.json';
 
 const SITE_URL = 'https://www.eaglebytes.in';
 const SERVICE_PAGES = serviceData.pages.map(({ slug: serviceSlug, name }) => ({
@@ -34,6 +35,23 @@ function projectDescription(project) {
 const getProject = cache(async (slug) => {
   if (!/^[\w-]+$/.test(slug)) return null;
 
+  const fallbackProject = slug === 'velluto-soft-serve'
+    ? {
+        slug,
+        title: 'Velluto Soft Serve',
+        category: 'Food & Beverage',
+        summary: 'A playful soft-serve experience with rich visual storytelling and a warm, modern brand.',
+        description: 'A digital brand and restaurant experience for Velluto Soft Serve.',
+        media: [],
+        live_url: '',
+        demo_url: '/demo/velluto',
+        locked: true,
+        has_source: false,
+        has_prompt: false,
+        has_archive: false
+      }
+    : publishedProjectFallback.find((project) => project.slug === slug);
+
   const apiOrigin = process.env.BACKEND_URL
     || (process.env.VERCEL === '1'
       ? new URL(SITE_URL).origin
@@ -42,7 +60,14 @@ const getProject = cache(async (slug) => {
 
   try {
     const response = await fetch(url, { cache: 'no-store' });
-    if (response.status === 404) return null;
+    if (response.status === 404) return fallbackProject
+      ? {
+          title: `${fallbackProject.title} – Eaglebytes`,
+          description: projectDescription(fallbackProject),
+          category: fallbackProject.category || '',
+          initialProject: fallbackProject
+        }
+      : null;
     if (!response.ok) throw new Error(`Project metadata request failed with status ${response.status}`);
     const project = await response.json();
     return {
@@ -52,7 +77,13 @@ const getProject = cache(async (slug) => {
     };
   } catch (error) {
     console.error('Project metadata could not be loaded:', error);
-    throw error;
+    if (!fallbackProject) throw error;
+    return {
+      title: `${fallbackProject.title} – Eaglebytes`,
+      description: projectDescription(fallbackProject),
+      category: fallbackProject.category || '',
+      initialProject: fallbackProject
+    };
   }
 });
 

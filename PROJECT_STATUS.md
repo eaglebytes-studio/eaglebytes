@@ -1,5 +1,19 @@
 # EagleBytes project status
 
+## Project-page H1 checkpoint — 9 December 2026
+
+Production verification identified that public project pages could return initial HTML without a server-rendered H1. The Next.js project route now retains published-project metadata through a static fallback when the project API is unavailable, and the Node.js project renderer now injects the project title as an H1 into initial HTML. This keeps project titles visible in no-script/initial HTML while preserving existing client-side project media and access behavior.
+
+Validation completed in the isolated release worktree:
+
+- `npm run test:seo` passed, including the server-rendered project H1 assertion.
+- `npm run build` passed.
+- `node --check server.js` passed.
+- `node --check scripts/seo-smoke-test.js` passed.
+- `git diff --check` passed.
+
+The live production H1 verifier still requires a GitHub pull request and the separate approved deployment process. Sitemap, robots.txt, service routes and existing IndexNow behavior were not changed by this fix. The original dirty worktree was not modified.
+
 ## Current implementation phase — 2 December 2026
 
 ### Page migration — 7 December 2026

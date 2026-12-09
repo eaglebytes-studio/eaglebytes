@@ -478,6 +478,15 @@ function renderSitePage(page){
   const bodyAttrs=renderAttributes(page.bodyAttrs);
   return`<!doctype html><html${htmlAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${headLinks}${styles}${inlineStyles}<link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>${escapeHtml(page.title||'')}</title><meta name="description" content="${escapeHtml(page.description||'')}"></head><body${bodyAttrs}>${renderMarkup(page.content)}${scripts}</body></html>`
 }
+function renderProjectPage(page,project){
+  const html=renderSitePage(page);
+  const summary=String(project.summary||'').replace(/\s+/g,' ').trim();
+  const description=String(project.description||'').replace(/\s+/g,' ').trim();
+  const projectDemoUrl=demoUrl(project.slug);
+  const liveUrl=typeof project.live_url==='string'?project.live_url:'';
+  const detail=`<main id="app" class="pg"><div class="wrap"><div class="detail"><div><div class="view" id="project-media" aria-label="${escapeHtml(project.title)} project media"></div><div class="thumbs" id="project-thumbs"></div></div><div class="info" data-server-rendered-page="project"><a href="/portfolio" class="muted">← All projects</a><div class="cat" style="margin-top:14px">${escapeHtml(project.category||'Project')}</div><h1>${escapeHtml(project.title)}</h1>${summary?`<p class="muted">${escapeHtml(summary)}</p>`:''}${description?`<div class="desc">${escapeHtml(description)}</div>`:''}${projectDemoUrl?`<a class="btn" href="${escapeHtml(projectDemoUrl)}" target="_blank" rel="noopener noreferrer">Open live demo ↗</a>`:liveUrl?`<a class="btn ghost" href="${escapeHtml(liveUrl)}" target="_blank" rel="noopener noreferrer">Open live project ↗</a>`:''}<div id="project-access"></div></div></div></div></main>`;
+  return html.replace(/<main id="app" class="pg"><\/main>/,detail);
+}
 function renderDemoPage(page){
   const metas=(page.meta||[]).map(meta=>`<meta${renderAttributes(meta)}>`).join('');
   const styles=(page.styles||[]).map(style=>`<link${renderAttributes(style)}>`).join('');
@@ -709,7 +718,7 @@ async function handleRequest(req,res){try{
       metadata={title:service.title,description:service.description,breadcrumbName:service.name,service};
     }
     if(projectMatch){
-      const project=await q('select title,category,summary,description from projects where slug=? and published=1',projectMatch[1]);
+      const project=await q('select slug,title,category,summary,description,live_url from projects where slug=? and published=1',projectMatch[1]);
       if(!project)return notFound(req,res);
       let description=String(project.summary||project.description||`${project.title} project by Eaglebytes.`).replace(/\s+/g,' ').trim();
       if(description.length<140)description+=' Explore website design, features and creative direction in this Eaglebytes portfolio project.';
@@ -721,7 +730,11 @@ async function handleRequest(req,res){try{
       const html=SERVICE_PAGE_RENDERER.render(page);
       return respondHtml(req,res,html,pn,{cache:'no-cache',metadata,modifiedAt:fs.statSync(path.join(ROOT,'service-pages.json')).mtimeMs})
     }
-    if(projectMatch)return respondHtml(req,res,renderSitePage(SITE_PAGE_DATA.project),pn,{cache:'no-store',metadata});
+    if(projectMatch){
+      const project=await q('select slug,title,category,summary,description,live_url from projects where slug=? and published=1',projectMatch[1]);
+      if(!project)return notFound(req,res);
+      return respondHtml(req,res,renderProjectPage(SITE_PAGE_DATA.project,project),pn,{cache:'no-store',metadata});
+    }
     const pageKey=PAGES[pn];
     if(!pageKey){
       const fp=path.resolve(PUB,`.${pn}`);
