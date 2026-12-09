@@ -1,5 +1,35 @@
 # EagleBytes project status
 
+## Safe release review checkpoint — 9 December 2026
+
+PR [#2](https://github.com/eaglebytes-studio/eaglebytes/pull/2) is open from `fix/project-page-h1` to `main`. The previously reviewed revision was mergeable with no conflicts and both reported GitHub checks passed. This follow-up adds the missing Next.js SSR data handoff discovered during local integration testing; GitHub checks must pass again on the final pushed revision before merge. No merge or deployment was performed during this review.
+
+The original worktree remains untouched at `37f92491fc41f292733fe50d782d790c0b2d0952`, with its 28 pre-existing status entries. The isolated release branch contains the only changes for this fix.
+
+### Verified behavior
+
+- Production `/sitemap.xml`: HTTP 200, valid XML, 41 unique URLs, including all 13 service routes. Production `/robots.txt`: HTTP 200, permits general crawling and disallows API/admin/account/login/register paths.
+- All 13 production service detail routes returned HTTP 200 with exactly one initial-HTML H1, one canonical, and title/description metadata.
+- The corrected built Next.js project route was checked locally against the public project API: `/project/velluto-soft-serve` returned HTTP 200 with exactly one server-rendered H1 (`Velluto Soft Serve`) and the expected canonical. `npm run test:seo`, `npm run build`, JavaScript syntax checks, and `git diff --check` passed after the SSR data handoff correction.
+- The Vercel PR preview deployment is protected by Vercel login; its login HTML is not valid evidence for route content, and no protection bypass was attempted.
+- Current production is Vercel project `eaglebytes`, root `.`, GitHub-linked with production branch `main`. At review time its READY production deployment was `dpl_GsTgs9jorz5vxUqxna7ZgeXAKC5Q`, source `git`, ref `main`, SHA `ef7f0afae08b6d6fd019c6975721970bd6bb95f7`.
+
+### SEO, GEO/AEO, crawler and lead-generation audit
+
+| Area | Status | Evidence / limitation |
+|---|---|---|
+| Technical SEO and structured data | Implemented; live endpoint checks passed | Canonicals, titles/descriptions, sitemap, robots, Open Graph/Twitter, Organization/WebSite/WebPage, BreadcrumbList and service JSON-LD exist. Production sitemap has 41 unique URLs. Search-engine indexing outcomes still require Search Console/Bing verification. |
+| GEO / AEO foundations | Partially implemented | Useful public service/project content, FAQs on service pages, one H1 per service route, and structured entities are present. No verified generative-search citations, answer-engine visibility or outcome measurement is available. |
+| AI crawler accessibility | Partially implemented | `robots.txt` currently allows all user agents generally; no crawler-specific policies were found. `/llms.txt` returned 404. Actual access by named AI crawlers has not been independently verified. |
+| Organic lead generation | Partially implemented | Public enquiry form and phone/email/WhatsApp CTAs exist; analytics event names are consent-gated. Enquiries require database persistence and appear in Admin rather than being emailed. Production lead persistence and GTM/GA4 event receipt have not been tested; no production form was submitted. |
+| IndexNow | Implemented, runtime pending verification | Optional key validation, key-file route and project create/update/delete notification code exist. Whether a valid production key is configured and submissions are accepted remains unverified. |
+
+### Deployment and rollback readiness
+
+The repository's `render.yaml` describes a free Render web service but does not explicitly set `autoDeploy`; no GitHub Actions workflow for Render deployment was found. Render's dashboard connection and auto-deploy setting cannot be established from this repository inspection, so do not assume merging this PR triggers a Render production deployment. Vercel is confirmed GitHub-linked to `main`; its PR preview checks passed on the prior PR revision. Confirm the final revision's checks and current production target immediately before any separately approved merge.
+
+For a future approved release, record the then-current READY production deployment ID/URL and SHA immediately before merge. Verify the resulting Git deployment source/ref/SHA and run the live sitemap, project-page and robots verifier. If rollback is explicitly approved, use the saved pre-release deployment through the hosting dashboard; do not use a dirty-worktree or CLI deployment. No DNS, Cloudflare, Render, Neon, IndexNow, secrets or paid-service settings were changed.
+
 ## Project-page H1 checkpoint — 9 December 2026
 
 Production verification identified that public project pages could return initial HTML without a server-rendered H1. The Next.js project route now retains published-project metadata through a static fallback when the project API is unavailable, and the Node.js project renderer now injects the project title as an H1 into initial HTML. This keeps project titles visible in no-script/initial HTML while preserving existing client-side project media and access behavior.
