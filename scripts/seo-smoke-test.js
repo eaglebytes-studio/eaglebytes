@@ -387,6 +387,7 @@ const stopChild=async child=>{
     assert.equal(unpublished.status,404);assert.doesNotMatch((await request(port,'/sitemap.xml')).body,/\/project\/seo-draft/);
     const project=await request(port,'/project/seo-smoke');
     assert.equal(project.status,200);assert.match(project.body,/<title>SEO smoke case study – Eaglebytes<\/title>/);
+    assert.match(project.body,/data-server-rendered-page="project"[\s\S]*<h1>SEO smoke case study<\/h1>/,'project detail pages must include a non-empty server-rendered H1');
     const projectDescription=assertPublicPageMetadata('/project/seo-smoke',project.body);
     assert.ok(projectDescription.length>=140&&projectDescription.length<=160,'project metadata should stay within the editorial length range');
     assert.match(project.body,/<link rel="canonical" href="https:\/\/www\.eaglebytes\.in\/project\/seo-smoke">/);

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import sitePages from '../../../content/site-pages.json';
 import serviceData from '../../../service-pages.json';
 import SitePage from '../../../components/SitePage';
+import publishedProjectFallback from '../../../published-projects-fallback.json';
 
 const SITE_URL = 'https://www.eaglebytes.in';
 const SERVICE_PAGES = serviceData.pages.map(({ slug: serviceSlug, name }) => ({
@@ -31,8 +32,59 @@ function projectDescription(project) {
   return description;
 }
 
+function initialProject(project) {
+  return {
+    slug: project.slug,
+    title: project.title,
+    category: project.category || '',
+    summary: project.summary || '',
+    description: project.description || '',
+    live_url: project.live_url || '',
+    demo_url: project.demo_url || '',
+    media: Array.isArray(project.media) ? project.media : [],
+    locked: project.locked !== false,
+    has_source: Boolean(project.has_source),
+    has_prompt: Boolean(project.has_prompt),
+    has_archive: Boolean(project.has_archive)
+  };
+}
+
+function fallbackProject(slug) {
+  if (slug === 'velluto-soft-serve') {
+    return {
+      slug,
+      title: 'Velluto Soft Serve',
+      category: 'Food & Beverage',
+      summary: 'A playful soft-serve storefront demo with product details, cart interactions and warm, cinematic visuals.',
+      description: 'Visual storefront demo only. Cart and booking data stay in the visitor’s browser and are not sent to a business or processed as real orders or reservations.',
+      live_url: 'https://velluto-soft-serve.onrender.com/',
+      demo_url: '/demo/velluto',
+      media: [],
+      locked: true,
+      has_source: false,
+      has_prompt: false,
+      has_archive: false
+    };
+  }
+  const project = publishedProjectFallback.find((item) => item.slug === slug);
+  if (!project) return null;
+  return {
+    ...project,
+    description: project.summary || '',
+    live_url: '',
+    demo_url: `/demo/${slug}`,
+    media: [],
+    locked: true,
+    has_source: false,
+    has_prompt: false,
+    has_archive: false
+  };
+}
+
 const getProject = cache(async (slug) => {
   if (!/^[\w-]+$/.test(slug)) return null;
+
+  const staticProject = fallbackProject(slug);
 
   const apiOrigin = process.env.BACKEND_URL
     || (process.env.VERCEL === '1'
@@ -42,17 +94,31 @@ const getProject = cache(async (slug) => {
 
   try {
     const response = await fetch(url, { cache: 'no-store' });
-    if (response.status === 404) return null;
+    if (response.status === 404) return staticProject
+      ? {
+          title: `${staticProject.title} – Eaglebytes`,
+          description: projectDescription(staticProject),
+          category: staticProject.category || '',
+          initialProject: staticProject
+        }
+      : null;
     if (!response.ok) throw new Error(`Project metadata request failed with status ${response.status}`);
     const project = await response.json();
     return {
       title: `${project.title} – Eaglebytes`,
       description: projectDescription(project),
-      category: project.category || ''
+      category: project.category || '',
+      initialProject: initialProject(project)
     };
   } catch (error) {
     console.error('Project metadata could not be loaded:', error);
-    throw error;
+    if (!staticProject) throw error;
+    return {
+      title: `${staticProject.title} – Eaglebytes`,
+      description: projectDescription(staticProject),
+      category: staticProject.category || '',
+      initialProject: staticProject
+    };
   }
 });
 
@@ -172,7 +238,38 @@ export default async function ProjectPage({ params }) {
         page={page}
         servicePages={SERVICE_PAGES}
         gtmId={gtmId}
-      />
+        initialProject={project.initialProject}
+      >
+        <>
+          <nav id="nav" aria-label="Main" />
+          <div id="drop" />
+          <main id="app" className="pg">
+            <div className="wrap">
+              <div className="detail">
+                <div>
+                  <div className="view" id="project-media" aria-label={`${project.initialProject.title} project media`} />
+                  <div className="thumbs" id="project-thumbs" />
+                </div>
+                <div className="info" data-server-rendered-page="project">
+                  <a href="/portfolio" className="muted">← All projects</a>
+                  <div className="cat" style={{ marginTop: 14 }}>{project.initialProject.category || 'Project'}</div>
+                  <h1>{project.initialProject.title}</h1>
+                  {project.initialProject.summary && <p className="muted">{project.initialProject.summary}</p>}
+                  {project.initialProject.description && <div className="desc">{project.initialProject.description}</div>}
+                  {project.initialProject.demo_url && (
+                    <a className="btn" href={project.initialProject.demo_url} target="_blank" rel="noopener noreferrer">Open live demo ↗</a>
+                  )}
+                  {!project.initialProject.demo_url && project.initialProject.live_url && (
+                    <a className="btn ghost" href={project.initialProject.live_url} target="_blank" rel="noopener noreferrer">Open live project ↗</a>
+                  )}
+                  <div id="project-access" />
+                </div>
+              </div>
+            </div>
+          </main>
+          <footer id="foot" className="ft" />
+        </>
+      </SitePage>
     </>
   );
 }

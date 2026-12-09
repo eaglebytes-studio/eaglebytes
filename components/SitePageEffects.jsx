@@ -43,9 +43,10 @@ function initializeAnalytics(gtmId, servicePages) {
   };
 }
 
-export default function SitePageEffects({ page, scripts, servicePages, gtmId }) {
+export default function SitePageEffects({ page, scripts, servicePages, gtmId, initialProject }) {
   useLayoutEffect(() => {
     const { body } = document;
+    if (initialProject) window.EAGLEBYTES_INITIAL_PROJECT = initialProject;
     if (page.bodyAttrs['data-page']) body.dataset.page = page.bodyAttrs['data-page'];
     else delete body.dataset.page;
     if (page.bodyAttrs['data-hero']) body.setAttribute('data-hero', '');
@@ -73,8 +74,9 @@ export default function SitePageEffects({ page, scripts, servicePages, gtmId }) 
     void boot();
     return () => {
       active = false;
+      if (initialProject) delete window.EAGLEBYTES_INITIAL_PROJECT;
     };
-  }, [gtmId, page, scripts, servicePages]);
+  }, [gtmId, initialProject, page, scripts, servicePages]);
 
   return null;
 }
