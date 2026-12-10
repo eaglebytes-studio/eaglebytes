@@ -1,5 +1,46 @@
 # EagleBytes project status
 
+## Final H1 production release checkpoint — 10 December 2026
+
+### Release and deployment
+
+- **PASS:** PR [#2](https://github.com/eaglebytes-studio/eaglebytes/pull/2) was merged through GitHub into `main`.
+- **PASS:** Merge commit: `47c2fa41a90443023732c08ae4f2232eb6417f26`.
+- **PASS:** The PR diff contains only the six approved files: `PROJECT_STATUS.md`, `app/project/[slug]/page.jsx`, `components/SitePage.jsx`, `components/SitePageEffects.jsx`, `scripts/seo-smoke-test.js`, and `server.js`.
+- **PASS:** GitHub reports no branch protection on `main`; no required human review or required status check was configured. The reported Vercel and Vercel Preview Comments checks passed on the final PR head.
+- **PASS:** The active Vercel production deployment is `dpl_C1LzHVixDVipNEzn7ELmZBWyLpxZ`, URL `https://eaglebytes-a658c2etg-aarovia1.vercel.app`, target production, state READY. Build logs identify GitHub source `eaglebytes-studio/eaglebytes`, branch `main`, commit `47c2fa4`.
+- **PASS:** The canonical domain `https://www.eaglebytes.in/` serves this deployment. Apex `https://eaglebytes.in/` redirects permanently with HTTP 308 to the canonical URL.
+- **PASS:** The pre-release rollback snapshot remains the earlier READY production deployment `dpl_GsTgs9jorz5vxUqxna7ZgeXAKC5Q`, SHA `ef7f0afae08b6d6fd019c6975721970bd6bb95f7`. It was not used.
+
+### Release validation
+
+- **PASS:** `npm run test:seo`.
+- **PASS:** `npm run build`.
+- **PASS:** JavaScript syntax checks for `server.js` and `scripts/seo-smoke-test.js`.
+- **PASS:** `git diff --check` for the merged PR.
+- **PASS:** The existing production verifier completed successfully: homepage 200, apex redirect, robots policy, valid sitemap, exactly 41 URLs, 13 service pages, 10 demo pages, 10 published project pages, canonical URLs, and project initial HTML.
+- **PASS:** Live project H1 result: **10/10 PASS**, with exactly one meaningful server-rendered H1 per published project.
+- **PASS:** Representative production project rendering was checked at desktop (1440x900), tablet (768x1024), and mobile (390x844) widths. The actual Velluto project content rendered with one H1 and no horizontal overflow; the page retained request/demo CTAs.
+- **PASS:** The live project API returned all 10 expected published slugs.
+- **PASS:** The 10 project media objects (3 images and 7 videos) returned HTTP 200 with expected MIME types when tested through a temporary test-only DNS override. Public DNS resolves the media origin successfully. The machine's default resolver still returns REFUSED, and browser requests in this environment can therefore fail locally; no production DNS, storage, environment, URL, or code change was made.
+- **PASS:** Existing enquiry/quote CTAs and the project demo link remain available. No real production enquiry was submitted and no analytics event was fabricated.
+- **PASS:** The PR did not change IndexNow code or configuration. Existing IndexNow integration remains unchanged.
+- **PENDING:** IndexNow runtime key/submission acceptance remains unverified.
+- **PENDING:** Google and Bing indexing outcomes remain unverified.
+- **PENDING:** Production form persistence and GA4/GTM event receipt remain unverified because no real enquiry or analytics event was submitted.
+- **PENDING:** Full per-project visual review remains limited to a representative project; automated route checks cover all project pages.
+
+### Remaining blockers
+
+- No release blocker remains for the approved H1 fix.
+- Local DNS REFUSED is an environment-specific resolver limitation, not a demonstrated production media failure.
+- Production lead persistence, consent-safe GA4 conversion receipt, IndexNow runtime acceptance, and search-engine indexing require separate owner/platform verification.
+- Neon quota and database availability remain a separate operational risk; the current production API and project pages are available.
+
+### Advanced SEO implementation plan
+
+The separate `feat/advanced-seo` branch contains the gap analysis and is not merged or deployed. Its next phase covers LLM SEO, GEO, AEO, AI crawler accessibility, optional `llms.txt`, semantic and entity SEO, commercial keyword optimization, service FAQs, evidence-backed portfolio case studies, local SEO, organic lead generation, GA4 conversion tracking, IndexNow runtime verification, and Google/Bing indexing verification. Implementation will remain gated on approved evidence and will not use fabricated rankings, citations, reviews, outcomes, or paid services.
+
 ## Production recovery checkpoint — 9 December 2026
 
 ### Current release and production identity
