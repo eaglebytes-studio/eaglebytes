@@ -69,6 +69,15 @@
   mobileBrand.alt = 'Eaglebytes';
   hero.querySelector('.cloud-panel .panel-top')?.prepend(mobileBrand);
 
+  const terminalBrand = hero.querySelector('.terminal-brand');
+  if (terminalBrand && !terminalBrand.querySelector('.terminal-brand-logo')) {
+    const terminalLogo = document.createElement('img');
+    terminalLogo.className = 'terminal-brand-logo';
+    terminalLogo.src = '/eaglebytes-logo-light.png';
+    terminalLogo.alt = 'Eaglebytes';
+    terminalBrand.append(terminalLogo);
+  }
+
   const particleField = hero.querySelector('.matrix-particles');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 

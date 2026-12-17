@@ -679,6 +679,16 @@ body[data-page="home"] #nav .logo b {
   letter-spacing: .04em;
 }
 
+.terminal-brand-logo {
+  display: block;
+  flex: 0 0 auto;
+  width: clamp(120px, 12vw, 170px);
+  height: auto;
+  padding-left: 8px;
+  border-left: 1px solid #e1e6f4;
+  object-fit: contain;
+}
+
 .terminal-brand b {
   color: #848fe0;
   font-weight: 700;
