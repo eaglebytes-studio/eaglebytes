@@ -692,7 +692,7 @@ body[data-page="home"] #nav .logo b {
 .terminal-brand-logo {
   display: block;
   flex: 0 0 auto;
-  width: clamp(120px, 12vw, 170px);
+  width: clamp(150px, 15vw, 205px);
   height: auto;
   padding-left: 8px;
   border-left: 1px solid #e1e6f4;
