@@ -70,6 +70,10 @@
   hero.querySelector('.cloud-panel .panel-top')?.prepend(mobileBrand);
 
   const terminalBrand = hero.querySelector('.terminal-brand');
+  const terminalTitle = terminalBrand && [...terminalBrand.children].find((child) =>
+    child.tagName === 'SPAN' && !child.classList.contains('terminal-mark')
+  );
+  terminalTitle?.classList.add('terminal-brand-title');
   if (terminalBrand && !terminalBrand.querySelector('.terminal-brand-logo')) {
     const terminalLogo = document.createElement('img');
     terminalLogo.className = 'terminal-brand-logo';

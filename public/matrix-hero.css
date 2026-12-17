@@ -679,6 +679,16 @@ body[data-page="home"] #nav .logo b {
   letter-spacing: .04em;
 }
 
+.terminal-brand-title {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 901px) {
+  .terminal-brand-title {
+    font-size: 12px;
+  }
+}
+
 .terminal-brand-logo {
   display: block;
   flex: 0 0 auto;
