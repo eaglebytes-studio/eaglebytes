@@ -65,6 +65,20 @@ function drawMobileDock(){let dock=document.getElementById('mobile-dock');if(!do
   ['/services','Services',PAGE==='services',icon([['path',{d:'m12 3 1.7 6.2L20 11l-6.3 1.8L12 19l-1.7-6.2L4 11l6.3-1.8L12 3Z'}],['path',{d:'M19 15v5M16.5 17.5h5'}]])],
   ['/about','About',PAGE==='about',icon([['circle',{cx:'12',cy:'8',r:'3.5'}],['path',{d:'M4 21c.7-4 3.4-6 8-6s7.3 2 8 6'}]])]];
  dock.replaceChildren(...items.map(([href,label,current,image])=>h('a',{href,'aria-current':current?'page':false},image,h('span',0,label))))}
+function drawMobileContactActions(){
+ let actions=document.getElementById('mobile-contact-actions');
+ if(!actions){actions=h('nav',{id:'mobile-contact-actions','aria-label':'Contact us'});document.body.append(actions)}
+ const whatsapp=h('a',{class:'contact-float contact-float--whatsapp',href:'https://wa.me/918910156533',target:'_blank',rel:'noopener noreferrer',title:'Chat on WhatsApp','aria-label':'Chat on WhatsApp'},
+  h('img',{src:'/whatsapp-svg.svg',alt:'','aria-hidden':'true'}));
+ const phoneIcon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ phoneIcon.setAttribute('viewBox','0 0 24 24');
+ phoneIcon.setAttribute('aria-hidden','true');
+ const phonePath=document.createElementNS('http://www.w3.org/2000/svg','path');
+ phonePath.setAttribute('d','M22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 11.19 19a19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 3.08 4.18 2 2 0 0 1 5.08 2h3a2 2 0 0 1 2 1.72c.12.86.32 1.7.57 2.5a2 2 0 0 1-.45 2.11L9 9.5a16 16 0 0 0 5.5 5.5l1.17-1.2a2 2 0 0 1 2.11-.45c.8.25 1.64.45 2.5.57A2 2 0 0 1 22 16.92Z');
+ phoneIcon.append(phonePath);
+ const call=h('a',{class:'contact-float contact-float--call',href:'tel:+918910156533',title:'Call Eaglebytes','aria-label':'Call Eaglebytes'},phoneIcon);
+ actions.replaceChildren(whatsapp,call);
+}
 function socialIcon(link){const shapes=SOCIAL_ICON_SHAPES[link.platform],label=SOCIAL_LABELS[link.platform];if(!shapes||!label)return null;
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
  for(const[tag,attrs]of shapes){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[name,value]of Object.entries(attrs))el.setAttribute(name,value);svg.append(el)}
@@ -218,6 +232,6 @@ async function subscribe(plan,btn,msg){if(!ME.user){location.href='/login';retur
    handler:async r=>{try{await api('/subscribe/verify',{method:'POST',body:r});location.reload()}catch(e){msg.textContent=e.message}},modal:{ondismiss:()=>btn.disabled=false}}).open()
  }catch(e){msg.textContent=e.message;btn.disabled=false}}
 const ready=(async()=>{try{SITE_SETTINGS=await api('/site-settings');document.documentElement.style.setProperty('--blue',SITE_SETTINGS.brandColor)}catch(error){console.warn('Website branding settings could not be loaded:',error.message)}
- try{ME=await api('/me')}catch{}drawNav();drawMobileDock();drawFoot();drawCookieConsent();pos();addEventListener('scroll',pos,{passive:true});
+ try{ME=await api('/me')}catch{}drawNav();drawMobileDock();drawMobileContactActions();drawFoot();drawCookieConsent();pos();addEventListener('scroll',pos,{passive:true});
  if(PAGE==='service-detail')window.EaglebytesAnalytics?.track('service_view');
  if(PG[PAGE])try{await PG[PAGE]()}catch(e){app.replaceChildren(h('div',{class:'wrap empty'},e.message))}})();

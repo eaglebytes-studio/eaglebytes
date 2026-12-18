@@ -5,7 +5,7 @@ h1,h2{line-height:.95}
 .link{font-size:14px;font-weight:500;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}
 /* nav */
 #nav{position:fixed;z-index:50;top:calc(14px + env(safe-area-inset-top));left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:0 28px;transition:all .35s;color:var(--fg)}
-#mobile-dock{display:none}
+#mobile-dock,#mobile-contact-actions{display:none}
 body[data-hero] #nav:not(.float){color:#fff}
 body[data-hero] #nav:not(.float) .logo{text-shadow:0 2px 10px rgba(0,0,0,.8)}
 #nav .logo{font-size:22px}#nav ul{display:flex;align-items:center;gap:24px;list-style:none;margin:0;padding:0;font-size:13px;font-weight:500}#nav ul a{text-decoration:none}
@@ -136,6 +136,7 @@ body[data-page="home"] #foot{border-top:0;margin-top:0;padding-top:40px;backgrou
 .legal-links{display:flex;gap:18px}.legal-links a{margin:0;text-decoration:none}
 @media(max-width:760px){.foot{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){
+ #foot{display:none}
  #nav{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));padding:0 12px}
  #nav.float{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));width:auto;transform:none}
  #nav ul{gap:8px;margin-left:auto}
@@ -167,6 +168,15 @@ body[data-page="home"] #foot{border-top:0;margin-top:0;padding-top:40px;backgrou
  #mobile-dock a{min-width:0;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:17px;color:var(--mut);text-decoration:none;font-size:10px;font-weight:600;line-height:1}
  #mobile-dock a[aria-current="page"]{background:var(--soft);color:var(--blue)}
  #mobile-dock svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+ #mobile-contact-actions{position:fixed;z-index:61;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));display:flex;gap:10px}
+ #mobile-contact-actions a{display:grid;width:48px;height:48px;place-items:center;border:1px solid rgba(255,255,255,.55);border-radius:50%;color:#fff;text-decoration:none;box-shadow:0 6px 20px rgba(15,27,25,.22);transition:transform .18s ease,box-shadow .18s ease}
+ #mobile-contact-actions a:hover{transform:translateY(-2px);box-shadow:0 9px 24px rgba(15,27,25,.28)}
+ #mobile-contact-actions a:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+ #mobile-contact-actions .contact-float--whatsapp{background:transparent;border:0;box-shadow:none}
+ #mobile-contact-actions .contact-float--whatsapp:hover{box-shadow:none}
+ #mobile-contact-actions .contact-float--whatsapp img{display:block;width:48px;height:48px;object-fit:contain;filter:drop-shadow(0 4px 6px rgba(15,27,25,.24))}
+ #mobile-contact-actions .contact-float--call{background:var(--blue)}
+ #mobile-contact-actions svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 }
 @media(max-width:700px) and (max-height:560px){.clc-showcase,.clc-project-carousel{min-height:100svh}}
 /* Portfolio cards */
