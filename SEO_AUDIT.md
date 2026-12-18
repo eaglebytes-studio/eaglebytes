@@ -1,23 +1,24 @@
 # Eaglebytes SEO, GEO and AEO Audit
 
-**Audit date:** 18 December 2026 (IST)
+**Baseline audit date:** 18 December 2026 (IST)
+**Post-deployment verification:** 19 December 2026 (IST)
 **Production site:** https://www.eaglebytes.in
 **Scope:** Public sitemap routes, indexing directives, initial HTML, metadata, keyword intent, structured data and lead-measurement readiness.
-**Deployment status:** No changes from this pass have been deployed.
+**Deployment status:** Deployed to production on 19 December 2026 (IST); commit `4d433cb978f1593ea6555738d7f3a508302a49a3` (PR #3).
 
 ## Executive summary
 
-The live sitemap contains 41 canonical URLs: 8 core pages, 13 service pages, 10 public demos and 10 project details. All 41 returned HTTP 200 in a direct production crawl; each had a title, meta description and canonical URL, and the titles were unique. Four known private HTML routes also return HTTP 200 and carry `noindex`, but `robots.txt` currently blocks those same routes, preventing crawlers from reliably seeing the directive.
+The live sitemap contains 41 canonical URLs: 8 core pages, 13 service pages, 10 public demos and 10 project details. After deployment, all 41 returned HTTP 200 and their canonical URLs matched the sitemap after standard URI normalization; titles and descriptions are present and titles are unique. Four known private HTML routes return HTTP 200 and carry `noindex`; `robots.txt` now allows crawlers to see those directives.
 
-The crawl found five indexable routes without an H1 in their initial HTML: `/solutions`, `/portfolio`, `/pricing`, `/demo/natural-coffee` and `/demo/trimurti-dham`. The Tavola demo has eight H1 elements in its HTML, but seven are marked `aria-hidden="true"` carousel alternatives; it has one accessible primary heading. The current worktree now supplies initial headings for the five missing routes and improves the marketing-page headings. The changes pass local production-build and HTML checks but have not been deployed.
+The pre-deployment crawl found five indexable routes without an H1 in their initial HTML: `/solutions`, `/portfolio`, `/pricing`, `/demo/natural-coffee` and `/demo/trimurti-dham`. The release adds meaningful server-rendered headings to these routes; the post-deployment production HTML check passed for all five. The Tavola demo has eight H1 elements in its HTML, but seven are marked `aria-hidden="true"` carousel alternatives; it has one accessible primary heading.
 
-The production sitemap still emits 31 stale `<lastmod>` values, all `2018-10-20`. The selected worktree now emits per-route content dates for all 8 core pages, 13 services and 10 demos, based on Git history for unchanged content and the verified 18 December content edits. The 10 production project entries remain undated because no reliable project modification timestamp is available. Unverified filesystem-derived `Last-Modified` headers remain omitted from generated HTML.
+Before deployment, the sitemap emitted 31 stale `<lastmod>` values, all `2018-10-20`. Production now emits per-route content dates for all 8 core pages, 13 services and 10 demos, based on Git history for unchanged content and the verified 18 December content edits. The 10 production project entries remain undated because no reliable project modification timestamp is available. Unverified filesystem-derived `Last-Modified` headers remain omitted from generated HTML.
 
 Search demand was assessed directionally with Google Trends and qualitative India SERP snapshots. No absolute query volumes, keyword-difficulty scores, Search Console performance, rankings, Core Web Vitals or AI-search visibility data were available. No city doorway pages, invented case studies, customer outcomes, reviews or credentials were added.
 
-## Production crawl snapshot
+## Pre-deployment crawl snapshot
 
-The crawl fetched every URL listed by the live sitemap plus `/admin`, `/account`, `/login` and `/register`.
+This is the 18 December baseline fetched before the release, including every URL listed by the sitemap plus `/admin`, `/account`, `/login` and `/register`.
 
 | Check | Production result |
 |---|---|
@@ -29,24 +30,36 @@ The crawl fetched every URL listed by the live sitemap plus `/admin`, `/account`
 | Missing initial-HTML H1 | `/solutions`, `/portfolio`, `/pricing`, `/demo/natural-coffee`, `/demo/trimurti-dham` |
 | Multiple H1 elements | `/demo/tavola` has 8 total; 7 are `aria-hidden`, leaving one accessible primary H1 |
 | Sitemap dates | 31 values, all `2018-10-20`; 10 project entries have no date |
-| `/robots.txt` | HTTP 200; production allows general crawl, disallows `/api/` and four private HTML routes |
-| Private pages | All four return HTTP 200 with `noindex`; the worktree removes their robots.txt blocks so crawlers can see it |
+| `/robots.txt` | HTTP 200; allowed general crawl, disallowed `/api/` and four private HTML routes |
+| Private pages | All four returned HTTP 200 with `noindex`, but robots.txt prevented crawlers from seeing it |
 | Unknown route | Existing regression checks expect HTTP 404 |
 
-The live sitemap does not contain API, admin, account, login or registration URLs. `/api/` remains disallowed. The local robots change removes only the private HTML page blocks and retains their existing noindex controls.
+The sitemap did not contain API, admin, account, login or registration URLs. The release retained the `/api/` disallow and removed only the four private HTML page blocks.
 
-### Before / after in the selected worktree
+## Post-deployment verification
 
-| Issue | Live baseline before changes | Local worktree after changes |
+| Check | Production result |
+|---|---|
+| Vercel deployment | Ready; production aliases include `https://www.eaglebytes.in` |
+| Sitemap XML | HTTP 200; valid XML; 41 unique canonical URLs |
+| Sitemap dates | 31 valid content dates; 10 project entries remain undated |
+| Sitemap-listed routes | 41/41 returned HTTP 200; canonicals match after URI normalization |
+| Affected initial HTML | All five previously missing H1s present; canonical URLs verified |
+| Private HTML routes | `/admin`, `/account`, `/login`, `/register`: HTTP 200 with `noindex` |
+| Database-backed project lookup | HTTP 200 for `/api/projects/trimurti-dham` |
+
+### Before / after production deployment
+
+| Issue | Live baseline before changes | Live production after deployment |
 |---|---|---|
 | Sitemap dates | 31 dates all `2018-10-20` | 31 route-specific, source-backed dates; project records remain undated |
 | Private-page crawlability | Four noindex routes blocked in `robots.txt` | All four crawlable and still `noindex`; `/api/` remains disallowed |
-| Initial HTML headings | Five indexable routes lacked an H1 | All five now have meaningful server-rendered H1s |
-| Listed route responses | 41/41 HTTP 200 | Local sitemap fixture: 40/40 HTTP 200 (31 public content routes + 9 checked-in fallback projects); live production recheck: 41/41 |
+| Initial HTML headings | Five indexable routes lacked an H1 | All five have meaningful server-rendered H1s |
+| Listed route responses | 41/41 HTTP 200 | 41/41 HTTP 200; canonicals match after URI normalization |
 
 ### Sitemap date provenance
 
-`lastModified` is stored with each page record and validated as a real `YYYY-MM-DD` calendar date before sitemap output. The 18 December dates correspond to content changed in the selected worktree; unchanged legal pages and older demos use their 7 December Git content-history dates. No packaged file mtimes are used.
+`lastModified` is stored with each page record and validated as a real `YYYY-MM-DD` calendar date before sitemap output. The 18 December dates correspond to content changed in the release; unchanged legal pages and older demos use their 7 December Git content-history dates. No packaged file mtimes are used.
 
 | Sitemap routes | `lastmod` |
 |---|---|
@@ -59,9 +72,9 @@ The live sitemap does not contain API, admin, account, login or registration URL
 
 ### Rendering and internal links
 
-- The home page's live H1, “Engineering Digital Experiences,” is brand-led rather than service-descriptive. The worktree changes it to “Website and software development for growing businesses.”
-- The initial HTML for Solutions, Portfolio and Pricing was missing its main heading and introduction. Existing worktree SSR components provide those sections; this pass improves their headings and copy.
-- Natural Coffee and Trimurti Dham demos previously put their primary content inside client-rendered applications, leaving the initial HTML without an H1. The worktree now provides the same visible heading and introduction before the client app replaces the placeholder.
+- The home page's prior H1, “Engineering Digital Experiences,” was brand-led rather than service-descriptive. The release changes it to “Website and software development for growing businesses.”
+- The initial HTML for Solutions, Portfolio and Pricing was missing its main heading and introduction. The deployed SSR components now provide those sections with service-specific headings and copy.
+- Natural Coffee and Trimurti Dham demos previously put their primary content inside client-rendered applications, leaving the initial HTML without an H1. The release now provides the visible heading and introduction before the client app replaces the placeholder.
 - Project detail routes are included in the sitemap and have project-specific metadata and headings. The initial portfolio HTML now links to all nine records in the existing published-project fallback dataset; the client API replaces these with the current live project list after loading. The tenth live project remains discoverable through the sitemap and client-rendered list.
 - Existing service pages include service-specific process, deliverables and visible FAQs. Existing project descriptions are not augmented with unverified results or testimonials.
 
@@ -71,7 +84,7 @@ The live sitemap does not contain API, admin, account, login or registration URL
 - Structured data in the application includes Organization, WebSite, WebPage, Service, ItemList and BreadcrumbList entities. The code does not assert a street address, LocalBusiness location, customer reviews or aggregate ratings.
 - Visible service FAQs remain useful on-page content. No `FAQPage` markup was found or added. Google limits FAQ rich results to well-known authoritative government and health sites; adding schema would not make these commercial service pages eligible.
 - No extra city pages were created. The site can accurately identify Eaglebytes as Kolkata-based while targeting projects across India, as already stated on the site.
-- The client-rendered portfolio directory and interactive demos should continue to be checked after hydration as well as in initial HTML.
+- Local post-build hydration checks confirmed the Solutions, Pricing, Services, Portfolio and project pages retain their headings and interactive content.
 
 ## Keyword and competition research
 
@@ -93,7 +106,7 @@ See [KEYWORD_STRATEGY.md](./KEYWORD_STRATEGY.md) for intent mapping, candidate p
 
 - Company identity, Kolkata base, contact details, service descriptions and India service area are represented in crawlable site content and existing structured data.
 - Service pages explain capabilities, intended workflows, delivery steps and relevant limitations. Content avoids unverified certifications, promised rankings and guaranteed business outcomes.
-- The worktree keeps important headings and introductions in initial HTML on the audited marketing/demo routes.
+- The deployed release keeps important headings and introductions in initial HTML on the audited marketing/demo routes.
 - Service FAQs are visible, concise and question-led. Do not add schema for the sake of an AI-search claim; no special markup guarantees inclusion in generative answers.
 - No original project metrics or named customer results were present in the evidence supplied for this audit. Project pages should remain descriptive unless approved source material is available.
 - Google's current guidance describes its generative search features as using its core Search systems; there is no verified universal “AI visibility” score available for this site.
@@ -104,23 +117,25 @@ Existing code contains consent-gated events for `form_start`, `form_submit`, `ge
 
 No Google Search Console or Analytics property access was available. Organic sessions, form conversions, call/WhatsApp attribution and qualified-lead counts are therefore **not measured in this report**. Do not add personal form values to analytics events. The measurement gaps and a reporting template are in [SEO_MONITORING_REPORT.md](./SEO_MONITORING_REPORT.md).
 
-## Changes in the selected worktree
+## Changes included in the release
 
-This pass updates national service metadata and primary headings, adds initial HTML headings to the two JavaScript-rendered demos, renders published-project links in the initial portfolio HTML, removes robots.txt blocks from noindex HTML routes, and replaces stale sitemap dates with validated per-route content dates. Project dates and generated HTML `Last-Modified` headers remain omitted until reliable timestamps exist. It also updates focused SEO regression checks and the audit/monitoring documentation.
+This release updates national service metadata and primary headings, adds initial HTML headings to the two JavaScript-rendered demos, renders published-project links in the initial portfolio HTML, removes robots.txt blocks from noindex HTML routes, and replaces stale sitemap dates with validated per-route content dates. Project dates and generated HTML `Last-Modified` headers remain omitted until reliable timestamps exist. It also updates focused SEO regression checks and the audit/monitoring documentation.
 
-These source changes passed the local production build, SEO regression suite, content validator and initial-HTML checks. They have not been committed, pushed or deployed. Earlier deployment and investigation reports now contain dated notes pointing to this current baseline.
+Commit `4d433cb978f1593ea6555738d7f3a508302a49a3` was deployed to production through PR #3. Vercel reported the deployment Ready, and post-deployment checks verified the live sitemap, robots file, route statuses, canonicals, noindex directives, affected H1s and database-backed project lookup.
 
-## Validation completed in the selected worktree
+## Validation and deployment results
 
 - `npm run validate:seo-content` passed for 8 primary routes and 13 specialist service routes.
 - `npm run test:seo` passed, including exact sitemap-date coverage, robots/noindex status, generated HTML headers, project eligibility and demo-heading checks.
 - `npm run build` passed, including Next.js's TypeScript stage and static generation.
-- `npm run test:seo:html` passed for 21 static routes and one project route against the local production build.
-- The local sitemap parsed as XML, contained 31 exact content dates and had 40 unique canonical URLs in the nine-project fallback dataset; every listed local route returned HTTP 200.
-- A read-only live recheck confirmed valid sitemap XML, 41/41 listed routes returning HTTP 200 and 31 production dates still set to `2018-10-20`. The four private routes still return HTTP 200; production `robots.txt` still blocks them until deployment.
+- `npm run test:seo:html` passed for 21 static routes and one project route against both the local production build and live production.
+- `npm audit --omit=dev --audit-level=high` reported 0 vulnerabilities.
+- Post-deployment sitemap XML parsed successfully, contained 31 exact content dates and 41 unique URLs; all 41 listed routes returned HTTP 200 with matching canonicals after URI normalization.
+- Live `/robots.txt` allows the private HTML routes while retaining `/api/`; all four private routes return HTTP 200 with `noindex`.
+- The five previously affected routes now have meaningful H1s in initial production HTML; a read-only database-backed project API lookup returned HTTP 200.
 - No standalone lint script or ESLint installation is available. There is no standalone TypeScript script; the build's TypeScript stage passed.
 
-Production remains unchanged because no deployment occurred. After explicit deployment approval, rerun the live sitemap/robots/route checks and Google Search Console URL Inspection. No deployment should occur without explicit approval.
+Search Console URL Inspection is still needed to measure indexing; this deployment does not establish ranking or indexing improvement. Rerun these technical checks after future changes.
 
 ### Access or evidence still needed
 
