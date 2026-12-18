@@ -276,7 +276,6 @@ body[data-page="portfolio"] .grid{gap:28px 22px;padding:10px 0 80px}
 .social-link:hover{background:var(--ink);border-color:var(--ink);color:var(--onink)!important}
 .social-link svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:760px){
- #foot{display:block}
  .foot{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px}
  .foot-brand{grid-column:1/-1}
  .foot-col{display:block}
