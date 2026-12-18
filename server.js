@@ -41,6 +41,15 @@ const SERVICE_PAGE_DATA=JSON.parse(fs.readFileSync(path.join(ROOT,'service-pages
 if(SERVICE_PAGE_DATA.version!==1||!Array.isArray(SERVICE_PAGE_DATA.pages))throw new Error('Unsupported service-page data format');
 const SERVICE_PAGES=new Map(SERVICE_PAGE_DATA.pages.map(page=>[page.slug,page]));
 if(SERVICE_PAGES.size!==SERVICE_PAGE_DATA.pages.length)throw new Error('Duplicate service-page slug');
+const isValidContentDate=value=>{
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const date=new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value
+};
+const requireContentDate=(page,route)=>{
+  if(!isValidContentDate(page?.lastModified))throw new Error(`Missing or invalid content lastModified date for ${route}`);
+  return page.lastModified
+};
 const SERVICE_PAGE_RENDERER=require('./scripts/generate-service-pages.js');
 const DEMO_CONTENT_DIR=path.join(ROOT,'app','demo','content');
 const DEMO_PAGES=new Map(fs.readdirSync(DEMO_CONTENT_DIR)
@@ -49,7 +58,8 @@ const DEMO_PAGES=new Map(fs.readdirSync(DEMO_CONTENT_DIR)
     const page=JSON.parse(fs.readFileSync(path.join(DEMO_CONTENT_DIR,name),'utf8'));
     const slug=path.basename(name,'.json');
     if(page.slug!==slug||!Array.isArray(page.children)||!Array.isArray(page.styles)||!Array.isArray(page.scripts))throw new Error(`Invalid demo page data: ${name}`);
-    return[slug,{...page,file:path.join(DEMO_CONTENT_DIR,name)}]
+    requireContentDate(page,`/demo/${slug}`);
+    return[slug,page]
   }));
 if(!DEMO_PAGES.size)throw new Error('No converted demo page data found');
 if(E.VERCEL!=='1')fs.mkdirSync(UP,{recursive:true});
@@ -408,17 +418,17 @@ R('POST','/api/admin/users/:id/grant',async c=>{adm(c);const d=await body(c.req)
 R('POST','/api/admin/users/:id/revoke',async c=>{adm(c);await run("update subs set status='revoked' where user_id=? and status='active'",c.p.id);send(c.res,200,{ok:true})});
 /* static */
 const PUBLIC_STATIC_PAGES=[
-  {path:'/',source:path.join(ROOT,'content','site-pages.json'),changefreq:'weekly',priority:'1.0'},
-  {path:'/about',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.8'},
-  {path:'/services',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.9'},
-  {path:'/solutions',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.9'},
-  {path:'/portfolio',source:path.join(ROOT,'content','site-pages.json'),changefreq:'weekly',priority:'0.9'},
-  {path:'/pricing',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.7'},
-  {path:'/privacy-policy',source:path.join(ROOT,'content','site-pages.json'),changefreq:'yearly',priority:'0.3'},
-  {path:'/terms-of-service',source:path.join(ROOT,'content','site-pages.json'),changefreq:'yearly',priority:'0.3'}
+  {path:'/',lastmod:requireContentDate(SITE_PAGE_DATA.home,'/'),changefreq:'weekly',priority:'1.0'},
+  {path:'/about',lastmod:requireContentDate(SITE_PAGE_DATA.about,'/about'),changefreq:'monthly',priority:'0.8'},
+  {path:'/services',lastmod:requireContentDate(SITE_PAGE_DATA.services,'/services'),changefreq:'monthly',priority:'0.9'},
+  {path:'/solutions',lastmod:requireContentDate(SITE_PAGE_DATA.solutions,'/solutions'),changefreq:'monthly',priority:'0.9'},
+  {path:'/portfolio',lastmod:requireContentDate(SITE_PAGE_DATA.portfolio,'/portfolio'),changefreq:'weekly',priority:'0.9'},
+  {path:'/pricing',lastmod:requireContentDate(SITE_PAGE_DATA.pricing,'/pricing'),changefreq:'monthly',priority:'0.7'},
+  {path:'/privacy-policy',lastmod:requireContentDate(SITE_PAGE_DATA['privacy-policy'],'/privacy-policy'),changefreq:'yearly',priority:'0.3'},
+  {path:'/terms-of-service',lastmod:requireContentDate(SITE_PAGE_DATA['terms-of-service'],'/terms-of-service'),changefreq:'yearly',priority:'0.3'}
 ];
 PUBLIC_STATIC_PAGES.push(...[...SERVICE_PAGES.values()].map(page=>({
-  path:`/services/${page.slug}`,source:path.join(ROOT,'service-pages.json'),changefreq:'monthly',priority:'0.8'
+  path:`/services/${page.slug}`,lastmod:requireContentDate(page,`/services/${page.slug}`),changefreq:'monthly',priority:'0.8'
 })));
 let lastKnownPublishedProjectPaths=[];
 const PRIVATE_PAGE_PATHS=new Set(['/admin','/account','/login','/register']);
@@ -555,7 +565,7 @@ function deferDemoVideoSources(html,slug){
   });
   return changed?html.replace(/<\/head\s*>/i,DEMO_MEDIA_BOOTSTRAP+'</head>'):html;
 }
-function respondHtml(req,res,html,pathname,{cache='no-cache',metadata,modifiedAt,demoSlug}={}){
+function respondHtml(req,res,html,pathname,{cache='no-cache',metadata,demoSlug}={}){
   if(demoSlug)html=deferDemoVideoSources(html,demoSlug);
   html=seoInject(html,pathname,metadata);
   if(!demoSlug){
@@ -570,10 +580,7 @@ function respondHtml(req,res,html,pathname,{cache='no-cache',metadata,modifiedAt
   const output=Buffer.concat([Buffer.from(html.slice(0,at)),Buffer.from(guard),Buffer.from(html.slice(at))]);
   const bodyEtag=`W/"${crypto.createHash('sha256').update(output).digest('base64url')}"`;
   const headers={'Content-Type':MT['.html'],'Cache-Control':cache,'X-Content-Type-Options':'nosniff','ETag':bodyEtag,'Vary':'Accept-Encoding'};
-  if(Number.isFinite(modifiedAt)){
-    headers['Last-Modified']=new Date(modifiedAt).toUTCString();
-    if(isNotModified(req,bodyEtag,modifiedAt)){res.writeHead(304,headers);return res.end()}
-  }
+  if(isNotModified(req,bodyEtag,NaN)){res.writeHead(304,headers);return res.end()}
   const compress=acceptsGzip(req)&&output.length>=1024;
   const responseBody=compress?zlib.gzipSync(output):output;
   if(compress){headers['Content-Encoding']='gzip';headers.Vary='Accept-Encoding'}
@@ -666,8 +673,8 @@ async function handleRequest(req,res){try{
   if(pn==='/robots.txt'){
     res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=300, must-revalidate','X-Content-Type-Options':'nosniff'});return res.end(ROBOTS_TXT)}
   if(pn==='/sitemap.xml'){
-    const urls=PUBLIC_STATIC_PAGES.map(page=>{const stat=fs.statSync(page.source);return{path:page.path,changefreq:page.changefreq,priority:page.priority,lastmod:stat.mtime.toISOString().slice(0,10)}});
-    for(const [slug,demo] of DEMO_PAGES)urls.push({path:`/demo/${slug}`,changefreq:'monthly',priority:'0.6',lastmod:fs.statSync(demo.file).mtime.toISOString().slice(0,10)});
+    const urls=PUBLIC_STATIC_PAGES.map(page=>({path:page.path,lastmod:page.lastmod,changefreq:page.changefreq,priority:page.priority}));
+    for(const[slug,page]of DEMO_PAGES)urls.push({path:`/demo/${slug}`,lastmod:requireContentDate(page,`/demo/${slug}`),changefreq:'monthly',priority:'0.6'});
     if(pool&&!databaseInitializationComplete){
       for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'});
     }else try{
@@ -704,7 +711,7 @@ async function handleRequest(req,res){try{
       const demo=DEMO_PAGES.get(demoRoute[1]);
       if(!demo)return notFound(req,res);
       res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*');
-      return respondHtml(req,res,renderDemoPage(demo),pn,{cache:'no-cache',demoSlug:demo.slug,modifiedAt:fs.statSync(demo.file).mtimeMs})
+      return respondHtml(req,res,renderDemoPage(demo),pn,{cache:'no-cache',demoSlug:demo.slug})
     }
     const isDemoAsset=pn.startsWith('/demo/');
     if(isDemoAsset){res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*')}
@@ -728,7 +735,7 @@ async function handleRequest(req,res){try{
     if(serviceMatch){
       const page=SERVICE_PAGES.get(serviceMatch[1]);
       const html=SERVICE_PAGE_RENDERER.render(page);
-      return respondHtml(req,res,html,pn,{cache:'no-cache',metadata,modifiedAt:fs.statSync(path.join(ROOT,'service-pages.json')).mtimeMs})
+      return respondHtml(req,res,html,pn,{cache:'no-cache',metadata})
     }
     if(projectMatch){
       const project=await q('select slug,title,category,summary,description,live_url from projects where slug=? and published=1',projectMatch[1]);
@@ -743,8 +750,7 @@ async function handleRequest(req,res){try{
     }
     const page=SITE_PAGE_DATA[pageKey];
     if(!page)return notFound(req,res);
-    const modifiedAt=fs.statSync(path.join(ROOT,'content','site-pages.json')).mtimeMs;
-    return respondHtml(req,res,renderSitePage(page),pn,{cache:PRIVATE_PAGE_PATHS.has(pn)?'no-store':'no-cache',modifiedAt})}
+    return respondHtml(req,res,renderSitePage(page),pn,{cache:PRIVATE_PAGE_PATHS.has(pn)?'no-store':'no-cache'})}
   if(req.method!=='GET'&&req.headers.origin){
     const forwardedHost=(req.headers['x-forwarded-host']||'').split(',')[0].trim().toLowerCase();
     const remoteAddress=req.socket.remoteAddress||'';

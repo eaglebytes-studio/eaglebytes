@@ -11,6 +11,8 @@
     "build": "next build",
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/start-next.js",
     "test:seo": "node scripts/seo-smoke-test.js",
+    "validate:seo-content": "node scripts/validate-seo-content.js",
+    "test:seo:html": "node scripts/initial-html-smoke-test.js",
     "validate:service-pages": "node scripts/generate-service-pages.js",
     "optimize:media": "node scripts/optimize-media.js",
     "prepare:demo-media": "node scripts/prepare-demo-media.js",
