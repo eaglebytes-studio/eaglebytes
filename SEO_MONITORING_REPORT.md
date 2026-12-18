@@ -3,18 +3,21 @@
 **Baseline date:** 18 December 2026 (IST)
 **Site:** https://www.eaglebytes.in
 **Reporting status:** Technical HTTP crawl completed; Search Console and Analytics properties were not available for inspection.
+**Deployment:** Production release completed on 19 December 2026 (IST); commit `4d433cb978f1593ea6555738d7f3a508302a49a3` (PR #3).
 
-## Current measurable baseline
+## Post-deployment technical baseline
 
 | Measure | Current result | Status / next source |
 |---|---|---|
-| Sitemap URLs | 41 live URLs: 8 core, 13 service, 10 demo, 10 project | HTTP crawl; recheck after approved deployment |
+| Sitemap URLs | 41 live URLs: 8 core, 13 service, 10 demo, 10 project | Direct post-deployment crawl; recheck after future releases |
 | Sitemap route status | 41/41 returned HTTP 200 | HTTP crawl |
 | Titles | Present and unique across listed routes | Production response audit |
 | Description and canonical | Present across listed routes | Production response audit |
-| Initial-HTML headings and portfolio links | Missing headings on 5 indexable routes; project links were client-loaded | Local production build and HTML tests now pass; worktree links all 9 published fallback projects; changes are not deployed |
-| Sitemap `<lastmod>` | 31 live values all `2018-10-20` | Worktree now has 31 per-route content dates; project dates remain omitted |
-| Private HTML indexing | Four routes return `noindex`, but are also blocked in live `robots.txt` | Worktree allows crawlers to see the existing `noindex` directives |
+| Initial-HTML headings and portfolio links | 21 static routes and one project route passed production HTML checks; five affected headings are present | `npm run test:seo:html` against production; post-deploy crawl |
+| Sitemap `<lastmod>` | 31 source-backed dates; 10 project entries remain undated | Sitemap parsed as XML; no project dates invented |
+| Private HTML indexing | Four routes are crawlable and still return `noindex` | `robots.txt` keeps `/api/` disallowed |
+| Canonical and route status | 41/41 sitemap routes return HTTP 200; canonicals match after URI normalization | Direct production crawl |
+| Database connectivity | Read-only project lookup returned HTTP 200 | `GET /api/projects/trimurti-dham` |
 | Search Console impressions / clicks | Not available | Search Console property access required |
 | Organic sessions / landing pages | Not available | Analytics property access required |
 | Keyword positions by India / city | Not available | Search Console query data or approved rank tracking required |
@@ -22,6 +25,8 @@
 | Core Web Vitals | No current field data collected in this pass | Search Console CWV report or PageSpeed Insights |
 | AI search citations | Not measured | No standardized universal AI visibility metric |
 | Qualified organic leads | Not measurable from available reporting | Source attribution and qualification status are not present in the supplied report |
+
+Before deployment, all 31 dated sitemap entries used `2018-10-20`, four noindex routes were blocked in `robots.txt`, and five indexable routes lacked an initial-HTML H1. Those technical issues were corrected and verified in production; ranking, indexing and traffic outcomes have not been measured.
 
 The codebase contains consent-gated events for `form_start`, `form_submit`, `generate_lead`, and phone, email and WhatsApp interactions. This is source-level evidence only; it does not confirm event receipt, organic attribution or lead qualification.
 
@@ -52,7 +57,7 @@ Do not treat a click, call-button activation or WhatsApp launch as a qualified l
 - **Monthly:** group query data by the existing national service pages and Kolkata identity. Do not create a location page unless evidence supports distinct useful content and real service relevance.
 - **Quarterly:** review mobile and desktop CWV from field data, then test representative service and project routes with PageSpeed Insights or Lighthouse.
 - **Quarterly, optional:** run the same small, documented set of relevant questions across AI search products and record citations. Treat the results as an anecdotal sample, not a ranking report.
-- **After approved deployment:** re-run the HTTP and initial-HTML checks, inspect key URLs in Search Console, and submit the canonical sitemap for recrawl.
+- **After future releases:** re-run the HTTP and initial-HTML checks, inspect key URLs in Search Console, and submit the canonical sitemap for recrawl.
 
 ## Access and implementation gaps
 
@@ -60,7 +65,7 @@ Do not treat a click, call-button activation or WhatsApp launch as a qualified l
 2. Provide read-only Analytics access and confirm which consented events are received.
 3. Decide whether lead-source attribution can be captured with an approved privacy notice and data-retention policy; it is not implemented by this report.
 4. Establish who marks an enquiry as qualified and how that status is reconciled with organic landing-source data.
-5. Approve deployment separately. No production change was made during this audit.
+5. Search Console and Analytics access are still needed to measure indexing, organic performance and qualified leads; deployment alone does not establish those outcomes.
 
 ## Reference guidance
 
