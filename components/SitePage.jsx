@@ -1,7 +1,7 @@
 import SiteMarkup from './SiteMarkup';
 import SitePageEffects from './SitePageEffects';
 
-export default function SitePage({ page, servicePages, gtmId, initialProject, children }) {
+export default function SitePage({ page, servicePages, gtmId, initialSeoRoute, initialProject, children }) {
   return (
     <>
       {(page.headLinks || []).map((link, index) => (
@@ -20,7 +20,7 @@ export default function SitePage({ page, servicePages, gtmId, initialProject, ch
         gtmId={gtmId}
         initialProject={initialProject}
       />
-      {children || <SiteMarkup nodes={page.content} />}
+      {children || <SiteMarkup nodes={page.content} initialSeoRoute={initialSeoRoute} />}
     </>
   );
 }

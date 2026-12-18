@@ -228,9 +228,6 @@ export default async function ProjectPage({ params }) {
 
   return (
     <>
-      {page.styles.map((href) => (
-        <link key={href} rel="stylesheet" href={href} precedence="default" />
-      ))}
       {structuredData.map((schema, index) => (
         <script key={index} type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(schema) }} />
       ))}

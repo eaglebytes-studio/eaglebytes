@@ -131,6 +131,9 @@ export default async function Page({ params, searchParams }) {
   const canonicalUrl = `${SITE_URL}${pathname}`;
   const noIndex = ['admin', 'account', 'login', 'register'].includes(slug[0]);
   const service = slug[0] === 'services' && slug.length > 1 ? page : null;
+  const initialSeoRoute = ['services', 'solutions', 'portfolio', 'pricing'].includes(slug[0]) && slug.length === 1
+    ? slug[0]
+    : undefined;
   const structuredData = noIndex ? [] : [
     {
       '@context': 'https://schema.org',
@@ -240,6 +243,7 @@ export default async function Page({ params, searchParams }) {
         page={service ? SERVICE_SHELL : page}
         servicePages={servicePages}
         gtmId={gtmId}
+        initialSeoRoute={initialSeoRoute}
       >
         {service ? <ServiceLanding service={service} /> : null}
       </SitePage>

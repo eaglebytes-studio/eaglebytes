@@ -151,10 +151,18 @@ const PG={
 async portfolio(){document.title='Portfolio – Eaglebytes';let d;
  try{d=await api('/projects')}catch(e){
   if(e.data&&e.data.fallback)d=e.data;
-  else return app.replaceChildren(h('div',{class:'wrap empty'},e.message,' ',h('a',{href:'/'},'Back to home')))
+  else {
+   const notice=document.getElementById('portfolio-notice');
+   if(notice){notice.textContent=e.message;notice.setAttribute('role','alert');return}
+   return app.replaceChildren(h('div',{class:'wrap empty'},e.message,' ',h('a',{href:'/'},'Back to home')))
+  }
  }
  const cats=['All',...new Set(d.projects.map(p=>p.category).filter(Boolean))];let cur='All';
- const f=h('div',{class:'filters',role:'group','aria-label':'Filter by category'}),g=h('div',{class:'grid'}),notice=h('p',{class:'work-notice','aria-live':'polite'});
+ const serverRendered=Boolean(document.querySelector('[data-server-rendered-page="portfolio"]'));
+ const results=document.getElementById('portfolio-results');
+ const f=document.getElementById('portfolio-filters')||h('div',{class:'filters',role:'group','aria-label':'Filter by category'});
+ const g=document.getElementById('portfolio-grid')||h('div',{class:'grid'});
+ const notice=document.getElementById('portfolio-notice')||h('p',{class:'work-notice','aria-live':'polite'});
  const draw=()=>{f.replaceChildren(...cats.map(c=>h('button',{'aria-pressed':String(c===cur),onclick:()=>{cur=c;draw()}},c,h('sup',0,' '+(c==='All'?d.projects.length:d.projects.filter(p=>p.category===c).length)))));
   const L=d.projects.filter(p=>cur==='All'||p.category===cur);g.replaceChildren(...(L.length?L.map(p=>{
    const live=p.demo_url||p.live_url,detail=d.fallback&&p.demo_url?p.demo_url:'/project/'+p.slug;let address='';
@@ -165,12 +173,41 @@ async portfolio(){document.title='Portfolio – Eaglebytes';let d;
     h('div',{class:'portfolio-meta'},h('div',{class:'portfolio-copy'},h('a',{class:'portfolio-title',href:detail},h('small',0,index),h('h3',0,p.title)),h('p',0,p.summary||p.category||'Website')),
      h('a',{class:'portfolio-arrow',href:live||detail,target:live&&!p.demo_url?'_blank':null,rel:live&&!p.demo_url?'noopener noreferrer':null,'aria-label':p.demo_url?'Open '+p.title+' demo':live?'Open '+p.title+' live website':'View '+p.title+' project details'},'↗'))
    )}):[h('div',{class:'empty'},'No projects found.')]))};
- const head=h('div',{class:'pagehead portfolio-head'},h('h1',0,'Portfolio.'),...(d.projects.length?[h('p',{class:'muted'},d.fallback?'Saved published projects. Open a demo to explore it.':'Open a website. Explore it for yourself.')]:[]));
  if(d.fallback)notice.textContent='Live project data is temporarily unavailable; these saved published projects link to available demos.';
- if(d.projects.length){draw();app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},head,notice,f,g))}
- else app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},head,h('div',{class:'portfolio-empty'},h('h2',0,'Our portfolio is being prepared.'),h('p',0,'We are preparing our project stories. In the meantime, explore our services or tell us what you need.'),h('div',{class:'portfolio-empty-actions'},h('a',{class:'btn',href:'/services'},'Explore services →'),h('a',{class:'link',href:'/#start'},'Start a project →')))));
+ if(d.projects.length){
+  draw();
+  if(serverRendered&&results)results.replaceChildren(notice,f,g);
+  else app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},h('div',{class:'pagehead portfolio-head'},h('h1',0,'Portfolio.'),h('p',{class:'muted'},d.fallback?'Saved published projects. Open a demo to explore it.':'Open a website. Explore it for yourself.')),notice,f,g))
+ }else{
+  const empty=h('div',{class:'portfolio-empty'},h('h2',0,'Our portfolio is being prepared.'),h('p',0,'We are preparing our project stories. In the meantime, explore our services or tell us what you need.'),h('div',{class:'portfolio-empty-actions'},h('a',{class:'btn',href:'/services'},'Explore services →'),h('a',{class:'link',href:'/#start'},'Start a project →')));
+  if(serverRendered&&results)results.replaceChildren(empty);
+  else app.replaceChildren(h('div',{class:'wrap portfolio-wrap'},h('div',{class:'pagehead portfolio-head'},h('h1',0,'Portfolio.')),empty))
+ }
  window.EaglebytesAnalytics?.track('portfolio_view')},
 async project(){const slug=decodeURIComponent(location.pathname.split('/').pop());let p;
+ const serverPage=document.querySelector('[data-server-rendered-page="project"]');
+ if(serverPage&&window.EAGLEBYTES_INITIAL_PROJECT){
+  p=window.EAGLEBYTES_INITIAL_PROJECT;
+  let protectedContentError=null;
+  if(ME.user&&(ME.user.role==='admin'||ME.sub)){
+   try{p=await api('/projects/'+encodeURIComponent(slug))}
+   catch(error){protectedContentError=error;console.error('Protected project content could not be refreshed:',error)}
+  }
+  document.title=p.title+' – Eaglebytes';
+  const view=document.getElementById('project-media'),thumbs=document.getElementById('project-thumbs'),access=document.getElementById('project-access');
+  const media=Array.isArray(p.media)?p.media:[];
+  const show=i=>{const item=media[i],continuous=p.slug==='trimurti-dham'&&item?.kind==='video';view.replaceChildren(item?mediaEl(item,{controls:!continuous,loadOnView:!continuous,autoplay:continuous,loop:continuous,alt:p.title}):art(p));[...thumbs.children].forEach((button,index)=>button.classList.toggle('on',i===index))};
+  media.forEach((item,index)=>{const thumb=item.kind==='video'?h('img',{src:item.optimization?.poster?.url||'/media/video-poster-placeholder.svg',alt:'',loading:'lazy',decoding:'async'}):mediaEl(item,{alt:p.title});thumbs.append(h('button',{type:'button','aria-label':'Show media '+(index+1),onclick:()=>show(index)},thumb))});
+  show(0);
+  const panels=[
+   panel('Source code',p.source_code,p.locked,p.has_source,p.title,p.slug,'source'),
+   panel('Prompt',p.prompt,p.locked,p.has_prompt,p.title,p.slug,'prompt'),
+   p.has_archive&&(p.locked?h('div',{class:'panel'},h('div',{class:'ph'},'Project ZIP','🔒'),h('div',{class:'lock'},h('p',0,'Subscribe to download this project ZIP.'))):h('a',{class:'btn ghost',href:`/api/projects/${encodeURIComponent(p.slug)}/download/archive`},'Download project ZIP'))
+  ].filter(Boolean);
+  if(protectedContentError)panels.push(h('p',{class:'msg','role':'alert'},'Your account-only project content could not be refreshed. The public project details are still available.'));
+  access.replaceChildren(...panels);
+  return;
+ }
  try{p=await api('/projects/'+encodeURIComponent(slug))}catch(e){return app.replaceChildren(h('div',{class:'wrap empty'},e.message,' ',h('a',{href:'/portfolio'},'Back to portfolio')))}
  document.title=p.title+' – Eaglebytes';const view=h('div',{class:'view'}),thumbs=h('div',{class:'thumbs'});
  const show=i=>{const m=p.media[i],continuous=p.slug==='trimurti-dham'&&m?.kind==='video';view.replaceChildren(m?mediaEl(m,{controls:!continuous,loadOnView:!continuous,autoplay:continuous,loop:continuous,alt:p.title}):h('div',{style:'height:100%'},art(p)));[...thumbs.children].forEach((b,j)=>b.classList.toggle('on',i===j))};
@@ -181,15 +218,7 @@ async project(){const slug=decodeURIComponent(location.pathname.split('/').pop()
    p.live_url&&!p.demo_url&&h('a',{class:'btn ghost',href:p.live_url,target:'_blank',rel:'noopener noreferrer'},'Open live project ↗'),
    panel('Source code',p.source_code,p.locked,p.has_source,p.title,p.slug,'source'),panel('Prompt',p.prompt,p.locked,p.has_prompt,p.title,p.slug,'prompt'),
    p.has_archive&&(p.locked?h('div',{class:'panel'},h('div',{class:'ph'},'Project ZIP','🔒'),h('div',{class:'lock'},h('p',0,'Subscribe to download this project ZIP.'))):h('a',{class:'btn ghost',href:`/api/projects/${encodeURIComponent(p.slug)}/download/archive`},'Download project ZIP'))))))},
-async pricing(){document.title='Pricing – Eaglebytes';
- const enquiry=text=>'/?enquiry='+encodeURIComponent(text)+'#start';
- const packages=[
-  {title:'One website source code',price:'₹1,599',details:'Choose any one website from our portfolio and enquire about its source code.',cta:'Enquire about one website',message:'I am interested in the one-website source-code package (₹1,599). My chosen website is: '},
-  {title:'Any three website source codes',price:'₹4,099',details:'Choose any three websites from our portfolio and enquire about their source code.',cta:'Enquire about three websites',message:'I am interested in the three-website source-code package (₹4,099). My chosen websites are: '},
-  {title:'Custom design + hosting',price:"Let's talk",details:'Tell us about the design you need and your hosting requirements. We will discuss the scope and prepare a quote.',cta:'Discuss your requirements',message:'I would like to discuss custom website design and hosting. My requirements are: '}
- ];
- const box=h('div',{class:'plans'},...packages.map(p=>h('article',{class:'plan'},h('h3',0,p.title),h('div',{class:'pr'},p.price),h('p',{class:'muted'},p.details),h('a',{class:'btn',href:enquiry(p.message)},p.cta))));
- app.replaceChildren(h('div',{class:'wrap'},h('div',{class:'pagehead'},h('h1',0,'Clear pricing.')),h('p',{class:'lead'},'Source-code packages are available by enquiry. Browse the portfolio to choose your website or websites.'),h('a',{class:'link',href:'/portfolio'},'Browse the portfolio →'),box,h('p',{class:'muted'},'These packages are not paid for through online checkout. Tell us which websites you want and we will confirm the details with you.')))},
+pricing(){window.EaglebytesAnalytics?.track('pricing_view')},
 login(){authForm(false)},register(){authForm(true)},
 account(){if(!ME.user){location.href='/login';return}document.title='Account – Eaglebytes';
  app.replaceChildren(h('div',{class:'form'},h('h2',0,'Account'),h('p',0,ME.user.name||ME.user.email),h('p',{class:'muted'},ME.user.email),h('p',0,ME.sub?'Subscription active until '+fmt(ME.sub.ends_at):'No active subscription.'),
@@ -197,28 +226,17 @@ account(){if(!ME.user){location.href='/login';return}document.title='Account –
 services(){document.title='Services – Eaglebytes';const L=h('div'),J=h('div',{class:'jump',role:'group','aria-label':'Jump to a service'});
  SVC.forEach((d,i)=>{L.append(h('article',{class:'sv',id:'svc-'+(i+1)},h('div',0,h('span',{class:'nn'},h('b',0,'0'+(i+1)),d[0]),h('h3',0,d[1]),h('div',{class:'tg'},d[2]),h('p',0,d[3]),h('a',{class:'btn',href:'/#start'},'Request a quote ↗')),h('ul',0,h('small',0,'What is included'),d[4].map(x=>h('li',0,x)))));
   J.append(h('button',{type:'button',onclick:()=>document.getElementById('svc-'+(i+1)).scrollIntoView({behavior:'smooth'})},d[1]))});
+  const serverPage=document.querySelector('[data-server-rendered-page="services"]');
+  if(serverPage){
+   document.getElementById('services-interactive-top').replaceChildren(J,L);
+   document.getElementById('services-interactive-bottom').replaceChildren(h('div',{class:'pcta'},h('a',{class:'btn',href:'/#start'},'Request a quote ↗'),h('a',{class:'link',href:'mailto:hello@eaglebytes.in'},'hello@eaglebytes.in')));
+   window.EaglebytesAnalytics?.track('service_view');return
+  }
   const links=h('section',{class:'service-detail-links','aria-labelledby':'service-detail-links-title'},h('h2',{id:'service-detail-links-title'},'Explore a specific service'),
    h('div',{class:'service-link-grid'},...(window.SERVICE_DETAIL_PAGES||[]).map(({name,slug})=>h('a',{class:'service-link-card',href:'/services/'+slug},h('h3',0,name),h('span',0,'View service details →')))));
   app.replaceChildren(h('div',{class:'wrap'},h('div',{class:'pagehead'},h('h1',0,'Services.')),h('p',{class:'lead'},'Websites, custom software, AI and marketing from one studio. Pick a single service or combine them. Every project starts with a short call and a written quote.'),J,L,links,h('div',{class:'pcta'},h('a',{class:'btn',href:'/#start'},'Request a quote ↗'),h('a',{class:'link',href:'mailto:hello@eaglebytes.in'},'hello@eaglebytes.in'))));
   window.EaglebytesAnalytics?.track('service_view')},
-solutions(){document.title='Solutions – Eaglebytes';
- const industries=[
-  ['01','Healthcare','Patient-facing and administrative workflows scoped with privacy, access and operational requirements in mind.'],
-  ['02','Finance','Business workflows and reporting scoped with the organisation’s access, data and review requirements.'],
-  ['03','Education','Web experiences and learning or admissions workflows planned around users and the tools already in place.'],
-  ['04','Manufacturing','Operations views and system integrations assessed against available data and existing processes.'],
-  ['05','E-Commerce','Storefronts planned around product content, checkout requirements and the selected platform.'],
-  ['06','Startups','Early product scope and release planning based on validated requirements; timelines are agreed in writing.']
- ];
- const cards=industries.map(([num,title,copy])=>h('article',{class:'industry-card'},
-  h('span',{class:'industry-number'},num),
-  h('h2',0,title),
-  h('p',0,copy),
-  h('a',{class:'industry-link',href:'/?enquiry='+encodeURIComponent('I would like to discuss a project for the '+title+' industry.')+'#start'},'Discuss your project',' →')));
- app.replaceChildren(h('div',{class:'wrap solutions-wrap'},
-  h('header',{class:'solutions-head'},h('p',{class:'eyebrow'},'Industry solutions'),h('h1',0,'Built for your industry.'),h('p',{class:'lead'},'We start by understanding your users, workflows and constraints. Domain, integration and compliance requirements are confirmed during discovery.')),
-  h('section',{class:'industry-grid','aria-label':'Industries we serve'},...cards),
-  h('div',{class:'pcta'},h('a',{class:'btn',href:'/#start'},'Start a project ↗'),h('a',{class:'link',href:'/services'},'Explore our services →'))))}};
+solutions(){window.EaglebytesAnalytics?.track('solutions_view')}}
 function authForm(reg){document.title=(reg?'Create account':'Log in')+' – Eaglebytes';const msg=h('p',{class:'msg'}),em=h('input',{class:'i',type:'email',id:'em',autocomplete:'email',required:true}),pw=h('input',{class:'i',type:'password',id:'pw',autocomplete:reg?'new-password':'current-password',required:true,minlength:8}),nm=h('input',{class:'i',id:'nm',autocomplete:'name'});
  const b=h('button',{class:'btn',style:'width:100%;margin-top:20px',type:'submit'},reg?'Create account':'Log in');
  app.replaceChildren(h('form',{class:'form',onsubmit:async e=>{e.preventDefault();b.disabled=true;msg.textContent='';try{await api(reg?'/register':'/login',{method:'POST',body:{email:em.value,password:pw.value,name:nm.value}});location.href='/'}catch(x){msg.textContent=x.message;b.disabled=false}}},
