@@ -1,5 +1,13 @@
 # EagleBytes performance optimization report
 
+## Current measurement status (19 December 2026)
+
+The Lighthouse score and transfer figures below are historical, user-supplied results and prior test evidence; they are not a current Core Web Vitals baseline. No new Lighthouse score or field CWV values are available. An attempted PageSpeed Insights API collection returned HTTP 429, so no PSI metrics were obtained.
+
+A separate read-only production check on 19 December returned HTTP 200 for `/api/projects/trimurti-dham`; the live sitemap contained 10 project URLs as part of 41 total URLs. This supersedes the older API failure and project-omission snapshot below for those checked endpoints only. It does not certify every database operation or the Razorpay subscription API.
+
+Use [SEO_MEASUREMENT_SETUP.md](./SEO_MEASUREMENT_SETUP.md) for the CWV collection procedure, GA4/GSC access checklist and baseline reporting requirements.
+
 ## Release status
 
 Commit `d776ade` was pushed to `deploy/render-neon-r2`. The production site serves the new hashed hero and optimized media assets. The seven public Neon source videos also received a user-approved metadata-only Cache-Control update; no database rows/schema or source video bytes were changed.

@@ -196,7 +196,9 @@ const stopChild=async child=>{
   analyticsWindow.EaglebytesAnalytics.setConsent(true);
   assert.equal(analyticsWindow.EaglebytesAnalytics.track('unapproved_event'),false,'unapproved events should not be sent');
   assert.equal(analyticsWindow.EaglebytesAnalytics.track('generate_lead',{email:'must-not-be-sent@example.test'}),true);
-  assert.deepEqual(analyticsCalls,[['event','generate_lead']],'consented analytics must send only an allow-listed event name');
+  assert.equal(analyticsWindow.EaglebytesAnalytics.track('pricing_view'),true,'pricing views should be allow-listed');
+  assert.equal(analyticsWindow.EaglebytesAnalytics.track('solutions_view'),true,'solutions views should be allow-listed');
+  assert.deepEqual(analyticsCalls,[['event','generate_lead'],['event','pricing_view'],['event','solutions_view']],'consented analytics must send only allow-listed event names');
   analyticsWindow.EaglebytesAnalytics.setConsent(false);
   assert.equal(analyticsWindow.EaglebytesAnalytics.track('generate_lead'),false,'analytics should stop after consent is withdrawn');
   fs.mkdirSync(path.join(temp,'public','demo'),{recursive:true});

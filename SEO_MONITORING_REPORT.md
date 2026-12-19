@@ -4,6 +4,7 @@
 **Site:** https://www.eaglebytes.in
 **Reporting status:** Technical HTTP crawl completed; Search Console and Analytics properties were not available for inspection.
 **Deployment:** Production release completed on 19 December 2026 (IST); commit `4d433cb978f1593ea6555738d7f3a508302a49a3` (PR #3).
+**Measurement setup:** See [SEO_MEASUREMENT_SETUP.md](./SEO_MEASUREMENT_SETUP.md) for access requirements and repeatable GSC, GA4/GTM, CWV and GEO/AEO baseline procedures.
 
 ## Post-deployment technical baseline
 
@@ -25,6 +26,8 @@
 | Core Web Vitals | No current field data collected in this pass | Search Console CWV report or PageSpeed Insights |
 | AI search citations | Not measured | No standardized universal AI visibility metric |
 | Qualified organic leads | Not measurable from available reporting | Source attribution and qualification status are not present in the supplied report |
+
+On 19 December 2026, an unauthenticated PageSpeed Insights API attempt returned HTTP 429. No PageSpeed result was produced; retry using the PSI web UI and record the returned data. GSC/GA4 access was not available, so search visibility and analytics receipt remain unmeasured.
 
 Before deployment, all 31 dated sitemap entries used `2018-10-20`, four noindex routes were blocked in `robots.txt`, and five indexable routes lacked an initial-HTML H1. Those technical issues were corrected and verified in production; ranking, indexing and traffic outcomes have not been measured.
 
