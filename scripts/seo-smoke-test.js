@@ -10,6 +10,15 @@ const {DatabaseSync}=require('node:sqlite');
 
 const root=path.resolve(__dirname,'..');
 const serviceGenerator=require('./generate-service-pages');
+const seoContentValidator=require('./validate-seo-content');
+const demoSlugs=fs.readdirSync(path.join(root,'app','demo','content'))
+  .filter(name=>name.endsWith('.json'))
+  .map(name=>path.basename(name,'.json'))
+  .sort();
+const sitePages=JSON.parse(fs.readFileSync(path.join(root,'content','site-pages.json'),'utf8'));
+const serviceData=JSON.parse(fs.readFileSync(path.join(root,'service-pages.json'),'utf8'));
+const demoPageData=new Map(demoSlugs.map(slug=>[slug,JSON.parse(fs.readFileSync(path.join(root,'app','demo','content',`${slug}.json`),'utf8'))]));
+const temporaryDemoSlug='lazy-media-smoke';
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'eaglebytes-seo-test-'));
 const portServer=http.createServer();
 const request=(port,url,headers={})=>new Promise((resolve,reject)=>{
@@ -47,6 +56,20 @@ const findHtmlFiles=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=
   const file=path.join(dir,entry.name);
   return entry.isDirectory()?findHtmlFiles(file):entry.isFile()&&entry.name.toLowerCase().endsWith('.html')?[file]:[];
 });
+const sitemapLocations=xml=>{
+  const rootMatch=xml.match(/^<\?xml version="1\.0" encoding="UTF-8"\?>\s*<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">([\s\S]*)<\/urlset>\s*$/);
+  assert.ok(rootMatch,'sitemap must be a complete XML document with the sitemap namespace');
+  const body=rootMatch[1];
+  const urlNodes=[...body.matchAll(/<url>([\s\S]*?)<\/url>/g)];
+  assert.ok(urlNodes.length,'sitemap must contain URL elements');
+  assert.equal(body.replace(/<url>[\s\S]*?<\/url>/g,'').trim(),'','sitemap must not contain malformed URL elements or text');
+  return urlNodes.map(([,node])=>{
+    const match=node.trim().match(/^<loc>([^<>]*)<\/loc>(?:<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>)?(?:<changefreq>(?:always|hourly|daily|weekly|monthly|yearly|never)<\/changefreq>)?(?:<priority>(?:0(?:\.\d+)?|1(?:\.0+)?)<\/priority>)?$/);
+    assert.ok(match,'each sitemap URL element must contain one well-formed location and valid optional metadata');
+    assert.doesNotMatch(match[1],/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-f]+;)/i,'sitemap locations must use valid XML entities');
+    return match[1];
+  });
+};
 const collectOutput=child=>{
   const chunks=[];
   child.stdout.on('data',chunk=>chunks.push(chunk.toString()));
@@ -79,28 +102,35 @@ const stopChild=async child=>{
   const port=await getPort();
   assert.deepEqual(findHtmlFiles(path.join(root,'public')),[],'public pages and demos must not depend on checked-in HTML files');
   const vercelConfig=JSON.parse(fs.readFileSync(path.join(root,'vercel.json'),'utf8'));
+  const nextConfig=require(path.join(root,'next.config.js'));
+  assert.deepEqual(await nextConfig.redirects(),[{source:'/contact',destination:'/#start',permanent:true}],'contact should permanently redirect to the existing homepage enquiry section');
+  assert.equal(fs.existsSync(path.join(root,'public','sitemap.xml')),false,'Vercel must not serve a static sitemap ahead of the dynamic Node endpoint');
   const vercelFunction=vercelConfig.functions['api/server.js'];
   assert.equal(typeof vercelFunction.includeFiles,'string','Vercel includeFiles must be a supported glob string');
-  for(const includedFile of ['server.js','service-pages.json','published-projects-fallback.json','content/site-pages.json','app/demo/content/*.json','public/robots.txt']){
+  for(const includedFile of ['server.js','service-pages.json','published-projects-fallback.json','content/site-pages.json','app/demo/content/*.json','public/robots.txt','public/llms.txt']){
     assert.ok(vercelFunction.includeFiles.includes(includedFile),`Vercel function must include ${includedFile}`)
   }
   const rewriteSources=new Set(vercelConfig.rewrites.map(rewrite=>rewrite.source));
   for(const route of ['/api/:path*','/demo/:slug','/sitemap.xml','/robots.txt','/__site-config.js','/uploads/:file','/:key.txt']){
     assert.ok(rewriteSources.has(route),`Vercel must preserve the backend route ${route}`)
   }
+  const sitemapRewrite=vercelConfig.rewrites.find(rewrite=>rewrite.source==='/sitemap.xml');
+  assert.equal(sitemapRewrite.destination,'/api/server?__path=/sitemap.xml','the sitemap must use the existing Node endpoint rewrite');
   assert.equal(rewriteSources.has('/'),false,'Next.js must serve the homepage rather than the legacy request handler');
   const missingVercelSecret=spawnSync(process.execPath,['-e',"try{require('./server.js')}catch(error){console.log(error.message)}"],{
     cwd:root,encoding:'utf8',env:{...process.env,VERCEL:'1',JWT_SECRET:''}
   });
   assert.equal(missingVercelSecret.status,0,'missing Vercel configuration must throw without terminating the serverless worker');
   assert.match(missingVercelSecret.stdout,/Set JWT_SECRET/);
-  const serviceData=JSON.parse(fs.readFileSync(path.join(root,'service-pages.json'),'utf8'));
-  const staticSitemap=fs.readFileSync(path.join(root,'public','sitemap.xml'),'utf8');
-  const staticSitemapPaths=new Set([...staticSitemap.matchAll(/<loc>https:\/\/www\.eaglebytes\.in(\/[^<]*)?<\/loc>/g)].map(match=>match[1]||'/'));
-  for(const route of ['/','/about','/services','/solutions','/portfolio','/pricing','/privacy-policy','/terms-of-service',...serviceData.pages.map(service=>`/services/${service.slug}`)]){
-    assert.ok(staticSitemapPaths.has(route),`checked-in sitemap should include ${route}`);
-  }
+  const expectedStaticPaths=['/','/about','/services','/solutions','/portfolio','/pricing','/privacy-policy','/terms-of-service',...serviceData.pages.map(service=>`/services/${service.slug}`)];
+  const expectedStaticLocs=expectedStaticPaths.map(route=>`https://www.eaglebytes.in${route==='/'?'':route}`);
+  const expectedDemoLocs=demoSlugs.map(slug=>`https://www.eaglebytes.in/demo/${slug}`);
+  assert.equal(expectedStaticLocs.length,21,'the existing sitemap inventory must retain all 21 static URLs');
+  assert.equal(expectedDemoLocs.length,10,'the demo content source must contain exactly 10 expected demo URLs');
   serviceGenerator.validate();
+  const seoContentResult=seoContentValidator.validate();
+  assert.equal(seoContentResult.coreRoutes,8);
+  assert.equal(seoContentResult.serviceRoutes,serviceData.pages.length);
   const escapedService=serviceGenerator.render({...serviceData.pages[0],intro:'<script>alert("x")</script>'});
   assert.doesNotMatch(escapedService,/<script>alert/,'service content must not inject executable markup');
   assert.match(escapedService,/&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
@@ -135,13 +165,20 @@ const stopChild=async child=>{
     return description;
   };
   const analyticsCalls=[];
-  const analyticsWindow={gtag:(...args)=>analyticsCalls.push(args)};
-  vm.runInNewContext(fs.readFileSync(path.join(root,'public','analytics.js'),'utf8'),{window:analyticsWindow});
+  const analyticsWindow={
+    gtag:(...args)=>analyticsCalls.push(args),
+    location:{href:'https://www.eaglebytes.in/?enquiry=Name%3A%20Ada%20Lovelace%20ada%40example.test&source=service#start'},
+    history:{state:{navigation:'test'},replaceState(state,title,url){this.state=state;this.url=url}}
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(root,'public','analytics.js'),'utf8'),{window:analyticsWindow,URL});
+  assert.equal(analyticsWindow.EaglebytesAnalytics.takeEnquiryContext(),'Name: Ada Lovelace ada@example.test');
+  assert.equal(analyticsWindow.history.url,'/?source=service#start','the enquiry query must be removed before consented analytics can load');
   assert.equal(analyticsWindow.EaglebytesAnalytics.track('service_view'),false,'analytics should remain off before consent');
   analyticsWindow.EaglebytesAnalytics.setConsent(true);
   assert.equal(analyticsWindow.EaglebytesAnalytics.track('unapproved_event'),false,'unapproved events should not be sent');
   assert.equal(analyticsWindow.EaglebytesAnalytics.track('generate_lead',{email:'must-not-be-sent@example.test'}),true);
-  assert.deepEqual(analyticsCalls,[['event','generate_lead']],'consented analytics must send only an allow-listed event name');
+  assert.equal(analyticsWindow.EaglebytesAnalytics.track('contact_cta_click'),true);
+  assert.deepEqual(analyticsCalls,[['event','generate_lead'],['event','contact_cta_click']],'consented analytics must send only allow-listed event names');
   analyticsWindow.EaglebytesAnalytics.setConsent(false);
   assert.equal(analyticsWindow.EaglebytesAnalytics.track('generate_lead'),false,'analytics should stop after consent is withdrawn');
   fs.mkdirSync(path.join(temp,'public','demo'),{recursive:true});
@@ -153,25 +190,24 @@ const stopChild=async child=>{
   fs.mkdirSync(path.join(temp,'scripts'),{recursive:true});
   fs.cpSync(path.join(root,'app','demo','content'),path.join(temp,'app','demo','content'),{recursive:true});
   fs.copyFileSync(path.join(root,'content','site-pages.json'),path.join(temp,'content','site-pages.json'));
-  const demoTestDir=path.join(temp,'public','demo','lazy-media-smoke');
+  const demoTestDir=path.join(temp,'public','demo',temporaryDemoSlug);
   fs.mkdirSync(demoTestDir,{recursive:true});
-  fs.writeFileSync(path.join(temp,'app','demo','content','lazy-media-smoke.json'),JSON.stringify({
-    slug:'lazy-media-smoke',title:'Demo video test',description:'Converted demo media smoke test',
+  fs.writeFileSync(path.join(temp,'app','demo','content',`${temporaryDemoSlug}.json`),JSON.stringify({
+    slug:temporaryDemoSlug,title:'Demo video test',description:'Converted demo media smoke test',lastModified:'2026-12-18',
     htmlAttrs:{lang:'en'},meta:[],bodyAttrs:{},styles:[],scripts:[],
     children:[{tag:'video',attrs:{src:'media/clip.mp4',autoplay:true,muted:true,preload:'auto'},children:[]}]
   }));
   const copyDemoAssets=(slug)=>fs.cpSync(path.join(root,'public','demo',slug),path.join(temp,'public','demo',slug),{
     recursive:true,filter:source=>!source.toLowerCase().endsWith('.html')
   });
-  for(const slug of ['kolibri-studio','pardus-studio','velluto'])copyDemoAssets(slug);
-  fs.mkdirSync(path.join(temp,'public','demo','tavola','dishes'),{recursive:true});
-  fs.copyFileSync(path.join(root,'public','demo','tavola','dishes','dish-01.webp'),path.join(temp,'public','demo','tavola','dishes','dish-01.webp'));
+  for(const slug of ['kolibri-studio','pardus-studio','tavola','velluto'])copyDemoAssets(slug);
   fs.cpSync(path.join(root,'public','demo','media-posters'),path.join(temp,'public','demo','media-posters'),{recursive:true});
   fs.copyFileSync(path.join(root,'server.js'),path.join(temp,'server.js'));
   fs.copyFileSync(path.join(root,'scripts','generate-service-pages.js'),path.join(temp,'scripts','generate-service-pages.js'));
   fs.copyFileSync(path.join(root,'published-projects-fallback.json'),path.join(temp,'published-projects-fallback.json'));
   fs.copyFileSync(path.join(root,'service-pages.json'),path.join(temp,'service-pages.json'));
   fs.copyFileSync(path.join(root,'public','robots.txt'),path.join(temp,'public','robots.txt'));
+  fs.copyFileSync(path.join(root,'public','llms.txt'),path.join(temp,'public','llms.txt'));
   for(const name of ['style.css','site.css','matrix-hero.css','lib.js','site.js','home.js','matrix-hero.js','analytics.js','interaction-guard.js','eaglebytes-logo-light.png','eaglebytes-logo-dark.png','favicon.svg']){
     fs.copyFileSync(path.join(root,'public',name),path.join(temp,'public',name));
   }
@@ -208,21 +244,44 @@ const stopChild=async child=>{
     assert.equal(robots.headers['x-robots-tag'],undefined);assert.equal(robots.body.charCodeAt(0)===0xfeff,false);
     assert.match(robots.body,/^User-agent: \*\r?\nAllow: \//);
     assert.equal((robots.body.match(/^User-agent:/gm)||[]).length,1);
-    for(const route of ['/api/','/admin','/account','/login','/register'])assert.match(robots.body,new RegExp(`Disallow: ${route.replace('/','\\/')}`));
+    assert.match(robots.body,/^Disallow: \/api\/$/m);
+    for(const route of ['/admin','/account','/login','/register'])assert.doesNotMatch(robots.body,new RegExp(`^Disallow: ${route.replace('/','\\/')}\\s*$`,'m'),`${route} must remain crawlable so search engines can see its noindex directive`);
     assert.match(robots.headers['cache-control'],/max-age=300/);
     assert.doesNotMatch(robots.body,/Disallow: \/uploads\//);
     assert.match(robots.body,/Sitemap: https:\/\/www\.eaglebytes\.in\/sitemap\.xml/);
     assert.match(robots.body,/\nSitemap:/);
 
+    const llms=await request(port,'/llms.txt');
+    assert.equal(llms.status,200);assert.equal(llms.headers['content-type'],'text/plain; charset=utf-8');
+    assert.match(llms.body,/^# EagleBytes/m);
+    assert.match(llms.body,/https:\/\/www\.eaglebytes\.in\/contact/);
+    assert.match(llms.body,/hello@eaglebytes\.in/);
+    assert.doesNotMatch(llms.body,/sameAs|linkedin\.com|instagram\.com|facebook\.com/i);
+
     const sitemap=await request(port,'/sitemap.xml');
     assert.equal(sitemap.status,200);assert.match(sitemap.headers['content-type'],/application\/xml/);
-    assert.match(sitemap.body,/<urlset[^>]+sitemaps\.org\/schemas\/sitemap/);assert.match(sitemap.body,/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+    assert.match(sitemap.body,/<urlset[^>]+sitemaps\.org\/schemas\/sitemap/);
     assert.doesNotMatch(sitemap.body,/\/(admin|account|login|register)(?:<|\/)/);
+    const sitemapLocs=sitemapLocations(sitemap.body);
+    assert.equal(sitemapLocs.includes('https://www.eaglebytes.in/contact'),false,'a redirecting contact route must not be included in the sitemap');
+    assert.equal((sitemap.body.match(/<url>/g)||[]).length,sitemapLocs.length,'every sitemap URL must have one location');
+    assert.equal(new Set(sitemapLocs).size,sitemapLocs.length,'sitemap locations must be unique');
+    assert.ok(sitemapLocs.every(location=>new URL(location).origin==='https://www.eaglebytes.in'),'sitemap locations must use the canonical HTTPS host');
+    assert.doesNotMatch(sitemap.body,/\/api\/projects|[?&](?:q|filter)=/,'API and search URLs must not appear in the sitemap');
+    assert.doesNotMatch(sitemap.body,/<lastmod>/,'omit lastmod until substantive modification dates are independently verified');
+    assert.equal((await request(port,'/sitemap.xml')).body,sitemap.body,'unchanged source data should produce deterministic sitemap XML');
+    for(const location of expectedStaticLocs)assert.ok(sitemapLocs.includes(location),`dynamic sitemap should retain static URL ${location}`);
+    const actualDemoLocs=sitemapLocs.filter(location=>location.startsWith('https://www.eaglebytes.in/demo/')).sort();
+    assert.ok(expectedDemoLocs.every(location=>actualDemoLocs.includes(location)),'dynamic sitemap should retain all 10 demo URLs from the JSON content source');
+    assert.deepEqual(actualDemoLocs.filter(location=>!expectedDemoLocs.includes(location)),[`https://www.eaglebytes.in/demo/${temporaryDemoSlug}`],'only the isolated media-test fixture may supplement the 10 production demo URLs');
 
     const home=await request(port,'/');
-    assert.equal(home.status,200);assert.match(home.body,/<link rel="canonical" href="https:\/\/www\.eaglebytes\.in\/">/);
-    assert.equal(home.body.match(/<title>Website &amp; Software Development in Kolkata \| Eaglebytes<\/title>/)?.length,1);
-    assert.equal(assertPublicPageMetadata('/',home.body),'Eaglebytes is a Kolkata web design and software development company offering custom websites, CRM, AI automation, SEO and digital marketing across India.');
+    assert.equal(home.status,200);    assert.match(home.body,/<link rel="canonical" href="https:\/\/www\.eaglebytes\.in">/);
+    assert.equal(home.body.match(/<title>Website &amp; Software Development Company in India \| EagleBytes<\/title>/)?.length,1);
+    assert.equal(assertPublicPageMetadata('/',home.body),'Kolkata-based EagleBytes builds websites and custom software for businesses across India, alongside CRM, AI automation, SEO and digital marketing services.');
+    assert.equal(home.headers['last-modified'],undefined,'generated HTML must not expose an unverified source-file modification date');
+    const cachedHome=await request(port,'/',{'If-None-Match':home.headers.etag});
+    assert.equal(cachedHome.status,304,'generated HTML should continue to support ETag revalidation');
     for(const route of ['/about','/solutions','/portfolio','/pricing','/privacy-policy','/terms-of-service']){
       const response=await request(port,route);
       assert.equal(response.status,200,`${route} should be publicly available`);
@@ -240,8 +299,20 @@ const stopChild=async child=>{
     assert.match(home.body,/twitter:card" content="summary_large_image"/);
     assert.match(home.body,/window\.SERVICE_DETAIL_PAGES=/);
     assert.match(home.body,/script defer src="\/analytics\.js"/);
+    const homeSchemas=[...home.body.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(([,value])=>JSON.parse(value));
+    const organizationSchema=homeSchemas.find(schema=>schema['@type']==='Organization');
+    assert.ok(organizationSchema,'homepage should include Organization schema');
+    assert.equal(organizationSchema.name,'EagleBytes');
+    assert.equal(organizationSchema.url,'https://www.eaglebytes.in');
+    const websiteSchema=homeSchemas.find(schema=>schema['@type']==='WebSite');
+    assert.equal(websiteSchema.url,'https://www.eaglebytes.in');
+    assert.equal(organizationSchema.logo.url,'https://www.eaglebytes.in/favicon.svg');
+    assert.equal(Object.hasOwn(organizationSchema,'sameAs'),false,'Organization schema must not claim unverified social profiles');
+    assert.ok(organizationSchema.areaServed.some(area=>area.name==='India'),'Organization schema should represent India service coverage');
+    assert.equal(organizationSchema.contactPoint.telephone,'+91-89101-56533');
+    assert.equal(organizationSchema.contactPoint.email,'hello@eaglebytes.in');
     assert.match(home.body,/class="matrix-hero"/);
-    assert.match(home.body,/Engineering <span>Digital<\/span> Experiences/);
+    assert.match(home.body,/<h1 id="hero-title">Website and software development for growing businesses<\/h1>/);
     assert.doesNotMatch(home.body,/data-video-src-(?:mobile|desktop)="\/media\/hero-/);
     assert.doesNotMatch(home.body,/fonts\.googleapis\.com/);
     assert.match(home.body,/fonts\/archivo-latin-[a-f0-9]{12}\.woff2/);
@@ -282,6 +353,19 @@ const stopChild=async child=>{
     assert.equal(unknownService.headers['x-robots-tag'],'noindex,nofollow,noarchive');
     const trappedContact=await postJson(port,'/api/contact',{website_confirm:'automated submission'});
     assert.equal(trappedContact.status,400,'the hidden anti-spam field should be rejected before persistence');
+    const savedContact=await postJson(port,'/api/contact',{
+      name:'SEO Smoke Contact',
+      email:'seo-contact@example.test',
+      phone:'+91 90000 00000',
+      website:'example.test',
+      services:['Website'],
+      budget:'Not sure yet',
+      timeline:'Flexible',
+      message:'Test-only enquiry used to verify the existing contact submission flow.',
+      website_confirm:''
+    });
+    assert.equal(savedContact.status,200,'a valid local contact enquiry should be stored successfully');
+    assert.deepEqual(JSON.parse(savedContact.body),{ok:true});
     const demo=await request(port,'/demo/lazy-media-smoke');
     assert.equal(demo.status,200);
     assert.match(demo.body,/data-eb-src="media\/clip\.mp4"/);
@@ -295,10 +379,32 @@ const stopChild=async child=>{
       const response=await request(port,`/demo/${slug}`);
       assert.equal(response.status,200,`${slug} demo should be publicly available`);
       assertPublicPageMetadata(`/demo/${slug}`,response.body,false);
+      const headings=[...response.body.matchAll(/<h1\b([^>]*)>([\s\S]*?)<\/h1>/gi)];
+      const visibleHeadings=headings.filter(([,attributes])=>!/\baria-hidden=["']true["']/i.test(attributes));
+      assert.equal(visibleHeadings.length,1,`${slug} demo should expose one accessible primary H1`);
+      const headingText=visibleHeadings[0][2].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+      assert.ok(headingText.length>=3,`${slug} demo H1 should contain useful text`);
+      const expectedHeading={ 'natural-coffee':'Slow down. Pour natural.','trimurti-dham':'One reality, three faces' }[slug];
+      if(expectedHeading)assert.equal(headingText,expectedHeading,`${slug} should render its visible primary heading in initial HTML`);
       assert.match(sitemap.body,new RegExp(`<loc>https:\\/\\/www\\.eaglebytes\\.in\\/demo\\/${regexEscape(slug)}<\\/loc>`));
     }
+    const tavolaDemo=await request(port,'/demo/tavola');
+    const tavolaScripts=[...tavolaDemo.body.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/gi)].map(match=>match[1]).filter(src=>src.includes('/_next/static/chunks/'));
+    assert.equal(tavolaScripts.length,6,'Tavola should load its recovered Next.js runtime chunks');
+    assert.doesNotMatch(tavolaDemo.body,/react-interactions\.js/,'Tavola should not reference the missing interaction asset');
+    assert.ok(tavolaDemo.body.indexOf(tavolaScripts[0])<tavolaDemo.body.indexOf('<body>'),'Tavola should load its original runtime chunks in the document head');
+    assert.match(tavolaDemo.body,/\(self\.__next_f=self\.__next_f\|\|\[\]\)\.push\(\[0\]\)/,'Tavola should initialize the Next.js Flight queue');
+    assert.equal((tavolaDemo.body.match(/self\.__next_f\.push\(\[1,/g)||[]).length,4,'Tavola should include its recovered Next.js Flight records');
+    assert.match(tavolaDemo.body,/<div hidden="">\s*<!--\$-->\s*<!--\/\$-->\s*<\/div>/,'Tavola should preserve its original React streaming boundary');
+    assert.match(tavolaDemo.body,/<main><h1[^>]*>Tavola — open kitchen, Lisbon<\/h1><section class="tavola"/,'Tavola should render its page H1 before the interactive menu');
+    assert.equal((tavolaDemo.body.match(/<h2\b[^>]*\baria-hidden=/gi)||[]).length,8,'Tavola should retain eight dish headings');
+    for(const src of tavolaScripts){
+      const asset=await request(port,src);
+      assert.equal(asset.status,200,`${src} should be available locally`);
+      assert.match(asset.headers['content-type']||'',/javascript/i,`${src} should have a JavaScript content type`);
+    }
     const vellutoDemo=await request(port,'/demo/velluto');
-    assert.equal(vellutoDemo.status,200,'Velluto demo should load at its Eaglebytes URL');
+    assert.equal(vellutoDemo.status,200,'Velluto demo should load at its EagleBytes URL');
     assert.equal((await request(port,'/demo/velluto/')).status,200,'Velluto demo should also load with a trailing slash');
     assert.equal((await request(port,'/demo/velluto/media/p-hazel.jpg')).status,200,'Velluto demo media should load locally');
     for(const[slug,filename]of [['kolibri-studio','inline-867a45c0aade.mp4'],['pardus-studio','inline-70a8898d7d76.mp4']]){
@@ -316,38 +422,58 @@ const stopChild=async child=>{
     const unauthenticatedAdminApi=await request(port,'/api/admin/projects');
     assert.equal(unauthenticatedAdminApi.status,401);assert.equal(unauthenticatedAdminApi.headers['x-robots-tag'],'noindex,nofollow,noarchive');
     const defaultSiteSettings=JSON.parse((await request(port,'/api/site-settings')).body);
-    assert.equal(defaultSiteSettings.brandName,'Eaglebytes');
+    assert.equal(defaultSiteSettings.brandName,'EagleBytes');
     assert.equal(defaultSiteSettings.brandColor,'#c2410c');
-    assert.equal(defaultSiteSettings.socialLinks.length,4);
+    assert.deepEqual(defaultSiteSettings.socialLinks,[{platform:'whatsapp',url:'https://wa.me/918910156533'}]);
     assert.equal((await request(port,'/api/admin/site-settings')).status,401,'website settings must require admin access');
     for(const route of ['/account','/login','/register']){
       const privatePage=await request(port,route);
+      assert.equal(privatePage.status,200,`${route} should remain crawlable so search engines can see its noindex directive`);
       assert.equal(privatePage.headers['x-robots-tag'],'noindex,nofollow,noarchive',`${route} should not be indexed`);
       assert.equal(privatePage.headers['cache-control'],'no-store',`${route} should not be publicly cached`);
+      assert.match(privatePage.body,/noindex,nofollow/,`${route} should include a noindex directive in its HTML`);
     }
 
     const missing=await request(port,'/project/not-a-published-project');
     assert.equal(missing.status,404);assert.equal(missing.headers['x-robots-tag'],'noindex,nofollow,noarchive');
     const database=new DatabaseSync(path.join(temp,'data.db'));
+    const savedContactRow=database.prepare('select name,email,message from enquiries where email=?').get('seo-contact@example.test');
+    assert.deepEqual(savedContactRow&&{name:savedContactRow.name,email:savedContactRow.email,message:savedContactRow.message},{
+      name:'SEO Smoke Contact',
+      email:'seo-contact@example.test',
+      message:'Test-only enquiry used to verify the existing contact submission flow.'
+    },'the local contact form API should persist a valid enquiry');
     const insertProject=database.prepare('insert into projects(slug,title,category,summary,description,published,featured,sort,created_at) values(?,?,?,?,?,?,?,?,?)');
     const projectId=Number(insertProject.run('seo-smoke','SEO smoke case study','Case study','A verified sample website project describing its audience, purpose, visual details and key features.','Detailed project content.',1,1,0,new Date().toISOString()).lastInsertRowid);
     database.prepare('update projects set source_code=?,prompt=? where id=?').run('export const answer = 42;','Build a safe sample project.',projectId);
     const fallbackProjects=JSON.parse(fs.readFileSync(path.join(root,'published-projects-fallback.json'),'utf8'));
     for(const project of fallbackProjects)insertProject.run(project.slug,project.title,project.category,project.summary,project.summary,1,1,project.sort,new Date().toISOString());
-    insertProject.run('velluto-soft-serve','Velluto Soft Serve','Food & Beverage','A local demo cover test.','A local demo cover test.',1,1,0,new Date().toISOString());
+    const localCoverProjectSlug='velluto-soft-serve';
+    insertProject.run(localCoverProjectSlug,'Velluto Soft Serve','Food & Beverage','A local demo cover project with enough public copy to exercise the route and sitemap regression test.','The test fixture verifies that a local cover image can be rendered without relying on production project records.',1,1,0,new Date().toISOString());
     const manifest=JSON.parse(fs.readFileSync(path.join(root,'public','media','optimized','manifest.json'),'utf8'));
     const sourceFile=Object.keys(manifest.sources)[0];
     database.prepare('insert into media(project_id,kind,file,pos) values(?,?,?,?)').run(projectId,'video',sourceFile,0);
     insertProject.run('seo-draft','Unpublished draft','Private category','Draft summary.','Draft description.',0,1,0,new Date().toISOString());
+    insertProject.run('unsafe/slug','Invalid route project','Public category','This is a sufficiently long summary for an otherwise public project.','Project details.',1,1,0,new Date().toISOString());
+    insertProject.run('empty-content','Empty content project','Public category','','',1,1,0,new Date().toISOString());
+    insertProject.run('short-content','Short content project','Public category','Too short.','',1,1,0,new Date().toISOString());
+    const expectedFixtureProjectLocs=database.prepare('select slug,title,summary,description from projects where published=1').all()
+      .filter(project=>{
+        const content=[...new Set([project.summary,project.description].map(value=>String(value||'').replace(/\s+/g,' ').trim()).filter(Boolean))].join(' ');
+        return typeof project.slug==='string'&&/^[\w-]+$/.test(project.slug)&&String(project.title||'').trim().length>=3&&content.length>=40;
+      })
+      .map(project=>`https://www.eaglebytes.in/project/${project.slug}`)
+      .sort();
     database.close();
     const unpublished=await request(port,'/project/seo-draft');
     assert.equal(unpublished.status,404);assert.doesNotMatch((await request(port,'/sitemap.xml')).body,/\/project\/seo-draft/);
     const project=await request(port,'/project/seo-smoke');
-    assert.equal(project.status,200);assert.match(project.body,/<title>SEO smoke case study – Eaglebytes<\/title>/);
+    assert.equal(project.status,200);assert.match(project.body,/<title>SEO smoke case study – EagleBytes<\/title>/);
     const projectDescription=assertPublicPageMetadata('/project/seo-smoke',project.body);
-    assert.ok(projectDescription.length>=140&&projectDescription.length<=160,'project metadata should stay within the editorial length range');
+    assert.equal(projectDescription,'A verified sample website project describing its audience, purpose, visual details and key features. Detailed project content.');
+    assert.doesNotMatch(projectDescription,/Explore website design/,'project metadata must not append generic claims absent from the visible project copy');
     assert.match(project.body,/<link rel="canonical" href="https:\/\/www\.eaglebytes\.in\/project\/seo-smoke">/);
-    assert.match(project.body,/"@type":"CreativeWork","name":"SEO smoke case study – Eaglebytes","genre":"Case study"/);
+    assert.match(project.body,/"@type":"CreativeWork","name":"SEO smoke case study – EagleBytes","genre":"Case study"/);
     assert.match(project.body,/<\/head>\s*<body data-page="project">/);
     assert.match(project.body,/<script defer src="\/lib\.js"><\/script><script defer src="\/site\.js"><\/script>/);
     assert.equal(project.headers['last-modified'],undefined);
@@ -355,7 +481,19 @@ const stopChild=async child=>{
       const response=await request(port,`/project/${fallbackProject.slug}`);
       assert.equal(response.status,200,`${fallbackProject.slug} project should be publicly available`);
       const description=assertPublicPageMetadata(`/project/${fallbackProject.slug}`,response.body);
-      assert.ok(description.length>=140&&description.length<=160,`${fallbackProject.slug} description should follow the editorial length guideline`);
+      assert.equal(description,fallbackProject.summary,`${fallbackProject.slug} metadata should use its published, visible project summary`);
+    }
+    for(const slug of ['empty-content','short-content']){
+      const response=await request(port,`/project/${slug}`);
+      assert.equal(response.status,200,`${slug} should remain reachable`);
+      assert.match(response.body,/<meta name="robots" content="noindex,nofollow,noarchive">/,`${slug} should not be indexed without useful project copy`);
+      assert.doesNotMatch(response.body,/<script type="application\/ld\+json">/,`${slug} should not emit structured data while noindexed`);
+      if(slug==='empty-content'){
+        assert.doesNotMatch(response.body,/<meta name="description"/,`${slug} should not receive a synthetic description`);
+      }else{
+        assert.match(response.body,/<meta name="description" content="Too short\.">/,`${slug} should only use its actual visible text as metadata`);
+        assert.doesNotMatch(response.body,/Explore website design/,`${slug} should not receive generic project-description padding`);
+      }
     }
     const projectApi=await request(port,'/api/projects/seo-smoke');
     const projectData=JSON.parse(projectApi.body);
@@ -369,7 +507,7 @@ const stopChild=async child=>{
     const projectList=JSON.parse((await request(port,'/api/projects')).body);
     assert.equal(projectList.projects.find(item=>item.slug==='seo-smoke').cover.optimization.sourceBytes,manifest.sources[sourceFile].sourceBytes);
     const localCovers=new Map([
-      ['velluto-soft-serve','/demo/velluto/media/p-choco.jpg'],
+      [localCoverProjectSlug,'/demo/velluto/media/p-choco.jpg'],
       ['natural-coffee','/demo/media-posters/demo-6891fcd9c656.webp'],
       ['zahrya-kunafa','/demo/media-posters/demo-4fb3b2ce0cb2.webp'],
       ['tavola','/demo/tavola/dishes/dish-01.webp'],
@@ -435,8 +573,28 @@ const stopChild=async child=>{
     assert.equal(optimizedVideo.headers['accept-ranges'],'bytes');
     const revalidatedProject=await request(port,'/project/seo-smoke',{'If-Modified-Since':new Date().toUTCString()});
     assert.equal(revalidatedProject.status,200);
+    assert.equal(projectList.projects.some(item=>item.slug==='seo-draft'),false,'unpublished projects must not be returned as public projects');
     const updatedSitemap=await request(port,'/sitemap.xml');
-    assert.match(updatedSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/project\/seo-smoke<\/loc>/);
+    const updatedSitemapLocs=sitemapLocations(updatedSitemap.body);
+    assert.equal((await request(port,'/sitemap.xml')).body,updatedSitemap.body,'published project rows should produce deterministic sitemap XML');
+    const actualProjectLocs=updatedSitemapLocs.filter(location=>location.startsWith('https://www.eaglebytes.in/project/')).sort();
+    assert.equal(fallbackProjects.length+1,10,'the existing public project fixtures and local-cover fixture should cover the 10 published projects');
+    const expectedProductionFixtureLocs=[...fallbackProjects.map(project=>`https://www.eaglebytes.in/project/${project.slug}`),`https://www.eaglebytes.in/project/${localCoverProjectSlug}`].sort();
+    assert.ok(expectedProductionFixtureLocs.every(location=>actualProjectLocs.includes(location)),'sitemap should include all 10 existing published project fixtures');
+    assert.deepEqual(actualProjectLocs,expectedFixtureProjectLocs,'sitemap project URLs should match only eligible published project fixture rows');
+    assert.equal(new Set(updatedSitemapLocs).size,updatedSitemapLocs.length,'updated sitemap locations must remain unique');
+    assert.ok(updatedSitemapLocs.every(location=>new URL(location).origin==='https://www.eaglebytes.in'),'updated sitemap must use canonical HTTPS URLs only');
+    assert.doesNotMatch(updatedSitemap.body,/\/project\/(seo-draft|unsafe\/slug|empty-content|short-content)/,'draft, invalid and incomplete projects must be excluded');
+    const projectUrlBlocks=[...updatedSitemap.body.matchAll(/<url>([\s\S]*?)<\/url>/g)].filter(([,block])=>block.includes('/project/'));
+    assert.equal(projectUrlBlocks.length,expectedFixtureProjectLocs.length);
+    for(const[,block]of projectUrlBlocks)assert.doesNotMatch(block,/<lastmod>/,'project lastmod must be omitted without a reliable modified date');
+    assert.doesNotMatch(updatedSitemap.body,/<lastmod>/,'static and demo lastmod values must be omitted without verified substantive dates');
+    for(const location of actualProjectLocs){
+      const route=new URL(location).pathname;
+      const publicProject=await request(port,route);
+      assert.equal(publicProject.status,200,`${route} listed in the sitemap must be publicly accessible`);
+      assert.match(publicProject.body,new RegExp(`<link rel="canonical" href="${regexEscape(location)}">`));
+    }
     const heroPoster=await request(port,'/media/hero-poster-4d6250b3bf44.webp');
     assert.equal(heroPoster.status,200);assert.match(heroPoster.headers['cache-control'],/max-age=31536000, immutable/);
     const font=await request(port,'/fonts/archivo-latin-8f704806dbed.woff2');
@@ -473,6 +631,7 @@ const stopChild=async child=>{
     await stopChild(child);
     const mockPg=path.join(temp,'node_modules','pg');
     fs.mkdirSync(mockPg,{recursive:true});
+    const validatedProjectSlug='known-validated-test-project';
     fs.writeFileSync(path.join(mockPg,'index.js'),`
 const fs=require('node:fs');
 class Pool{
@@ -480,9 +639,14 @@ class Pool{
     const mode=process.env.MOCK_PG_MODE;
     if(mode==='published-cache'){
       if(sql.toLowerCase().includes('create table')){fs.writeFileSync('db-initialized','ready');return{rows:[],rowCount:0}}
-      if(sql.toLowerCase().includes('select slug from projects where published=1')){
+      if(sql.toLowerCase().includes('select slug,title,summary,description from projects where published=1')){
         if(fs.existsSync('db-offline')){const error=new Error('The account or project has exceeded the quota');error.code='53000';throw error}
-        return{rows:[{slug:'known-validated-test-project'},{slug:'unsafe/slug'}],rowCount:2}
+        return{rows:[
+          {slug:'${validatedProjectSlug}',title:'Known validation project',summary:'A verified public project with enough descriptive content for a meaningful detail page.',description:'A clear project description.'},
+          {slug:'${validatedProjectSlug}',title:'Known validation project',summary:'A verified public project with enough descriptive content for a meaningful detail page.',description:'A clear project description.'},
+          {slug:'unsafe/slug',title:'Unsafe route project',summary:'A verified public project with enough descriptive content for a meaningful detail page.',description:'A clear project description.'},
+          {slug:'empty-content',title:'Empty content project',summary:'',description:''}
+        ],rowCount:4}
       }
     }
     if(mode==='startup-pending'){
@@ -553,7 +717,7 @@ module.exports={Pool};
     assert.equal(quotaAdminApi.status,401,'the admin API must remain authenticated while Neon is unavailable');
     const quotaSitemap=await request(port,'/sitemap.xml');
     assert.equal(quotaSitemap.status,200,'the static sitemap should remain available while Neon is unavailable');
-    assert.match(quotaSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/<\/loc>/);
+    assert.match(quotaSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in<\/loc>/);
     assert.doesNotMatch(quotaSitemap.body,/\/project\//,'the outage fallback must not invent project URLs');
     await stopChild(quotaChild);
     connectionChild=spawnPgServer('connection');
@@ -585,15 +749,16 @@ module.exports={Pool};
     let validatedSitemap;
     for(let i=0;i<80;i++){
       validatedSitemap=await request(port,'/sitemap.xml');
-      if(validatedSitemap.body.includes('/project/known-validated-test-project'))break;
+      if(validatedSitemap.body.includes(`/project/${validatedProjectSlug}`))break;
       await new Promise(resolve=>setTimeout(resolve,10));
     }
-    assert.match(validatedSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/project\/known-validated-test-project<\/loc>/);
+    const validatedProjectLocs=sitemapLocations(validatedSitemap.body).filter(location=>location.startsWith('https://www.eaglebytes.in/project/'));
+    assert.deepEqual(validatedProjectLocs,[`https://www.eaglebytes.in/project/${validatedProjectSlug}`],'duplicate, invalid and incomplete database rows must produce only one eligible project URL');
     assert.doesNotMatch(validatedSitemap.body,/\/project\/unsafe\/slug/);
     fs.writeFileSync(path.join(temp,'db-offline'),'offline');
     const fallbackSitemap=await request(port,'/sitemap.xml');
     assert.equal(fallbackSitemap.status,200);
-    assert.match(fallbackSitemap.body,/<loc>https:\/\/www\.eaglebytes\.in\/project\/known-validated-test-project<\/loc>/);
+    assert.ok(fallbackSitemap.body.includes(`https://www.eaglebytes.in/project/${validatedProjectSlug}`),'database outage should retain the previously validated published URL');
     assert.doesNotMatch(fallbackSitemap.body,/\/project\/unsafe\/slug/);
     assert.match((await waitForOutput(fallbackOutput,output=>output.includes('Failed to include published projects in sitemap'))),/quota/);
     console.log('SEO/media smoke checks passed: database-independent startup, static SEO assets, privacy-safe diagnostics, published-URL sitemap fallback, auth headers, analytics, media delivery, caching, gzip, validators, ranges and redirects.');

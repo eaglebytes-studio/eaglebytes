@@ -11,6 +11,7 @@ if(SECRET.length<24)startupFailure('Set JWT_SECRET (24+ characters) in .env');
 const ROOT=__dirname,UP=path.join(ROOT,'uploads'),PUB=path.join(ROOT,'public');
 const GTM_ID=/^GTM-[A-Z0-9]+$/.test(E.GTM_ID||'')?(E.GTM_ID||''):'GTM-T7KT6JZ8';
 const SITE_URL='https://www.eaglebytes.in';
+const LLMS_TXT=fs.readFileSync(path.join(PUB,'llms.txt'),'utf8');
 const SOCIAL_PLATFORMS={
   instagram:['Instagram','instagram.com'],
   linkedin:['LinkedIn','linkedin.com'],
@@ -22,15 +23,10 @@ const SOCIAL_PLATFORMS={
   pinterest:['Pinterest','pinterest.com']
 };
 const DEFAULT_SITE_SETTINGS={
-  brandName:'Eaglebytes',
-  footerDescription:'Web design, software, AI agents, automation and digital marketing for businesses of every kind.',
+  brandName:'EagleBytes',
+  footerDescription:'Websites, custom software, CRM, AI automation, SEO and digital marketing for businesses across India.',
   brandColor:'#c2410c',
-  socialLinks:[
-    {platform:'instagram',url:'https://www.instagram.com/eaglebytes/'},
-    {platform:'linkedin',url:'https://www.linkedin.com/company/eaglebytes/'},
-    {platform:'facebook',url:'https://www.facebook.com/eaglebytes/'},
-    {platform:'whatsapp',url:'https://wa.me/918910156533'}
-  ]
+  socialLinks:[{platform:'whatsapp',url:'https://wa.me/918910156533'}]
 };
 const ROBOTS_TXT=fs.readFileSync(path.join(PUB,'robots.txt'),'utf8');
 const PUBLIC_PROJECT_FALLBACK=JSON.parse(fs.readFileSync(path.join(ROOT,'published-projects-fallback.json'),'utf8'));
@@ -49,7 +45,7 @@ const DEMO_PAGES=new Map(fs.readdirSync(DEMO_CONTENT_DIR)
     const page=JSON.parse(fs.readFileSync(path.join(DEMO_CONTENT_DIR,name),'utf8'));
     const slug=path.basename(name,'.json');
     if(page.slug!==slug||!Array.isArray(page.children)||!Array.isArray(page.styles)||!Array.isArray(page.scripts))throw new Error(`Invalid demo page data: ${name}`);
-    return[slug,{...page,file:path.join(DEMO_CONTENT_DIR,name)}]
+    return[slug,page]
   }));
 if(!DEMO_PAGES.size)throw new Error('No converted demo page data found');
 if(E.VERCEL!=='1')fs.mkdirSync(UP,{recursive:true});
@@ -292,7 +288,7 @@ R('POST','/api/subscribe',async c=>{const u=need(c),d=await body(c.req),p=PLANS[
   const r=await fetch('https://api.razorpay.com/v1/orders',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Basic '+Buffer.from(E.RAZORPAY_KEY_ID+':'+E.RAZORPAY_KEY_SECRET).toString('base64')},body:JSON.stringify({amount:p.amount,currency:'INR',receipt:`u${u.id}-${Date.now()}`})});
   const o=await r.json();if(!r.ok)throw bad(o.error?.description||'Payment gateway error',502);
   await run("insert into subs(user_id,plan,status,order_id,amount,created_at) values(?,?,'pending',?,?,?)",u.id,d.plan,o.id,p.amount,now());
-  send(c.res,200,{key:E.RAZORPAY_KEY_ID,order_id:o.id,amount:p.amount,name:'Eaglebytes',description:p.label+' subscription',email:u.email})});
+  send(c.res,200,{key:E.RAZORPAY_KEY_ID,order_id:o.id,amount:p.amount,name:'EagleBytes',description:p.label+' subscription',email:u.email})});
 R('POST','/api/subscribe/verify',async c=>{const u=need(c),d=await body(c.req),oid=String(d.razorpay_order_id||''),pid=String(d.razorpay_payment_id||''),sig=String(d.razorpay_signature||'');
   const x=crypto.createHmac('sha256',E.RAZORPAY_KEY_SECRET||'').update(oid+'|'+pid).digest('hex');
   if(!sig||sig.length!==x.length||!crypto.timingSafeEqual(Buffer.from(sig),Buffer.from(x)))throw bad('Payment verification failed',400);
@@ -408,20 +404,35 @@ R('POST','/api/admin/users/:id/grant',async c=>{adm(c);const d=await body(c.req)
 R('POST','/api/admin/users/:id/revoke',async c=>{adm(c);await run("update subs set status='revoked' where user_id=? and status='active'",c.p.id);send(c.res,200,{ok:true})});
 /* static */
 const PUBLIC_STATIC_PAGES=[
-  {path:'/',source:path.join(ROOT,'content','site-pages.json'),changefreq:'weekly',priority:'1.0'},
-  {path:'/about',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.8'},
-  {path:'/services',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.9'},
-  {path:'/solutions',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.9'},
-  {path:'/portfolio',source:path.join(ROOT,'content','site-pages.json'),changefreq:'weekly',priority:'0.9'},
-  {path:'/pricing',source:path.join(ROOT,'content','site-pages.json'),changefreq:'monthly',priority:'0.7'},
-  {path:'/privacy-policy',source:path.join(ROOT,'content','site-pages.json'),changefreq:'yearly',priority:'0.3'},
-  {path:'/terms-of-service',source:path.join(ROOT,'content','site-pages.json'),changefreq:'yearly',priority:'0.3'}
+  {path:'/',changefreq:'weekly',priority:'1.0'},
+  {path:'/about',changefreq:'monthly',priority:'0.8'},
+  {path:'/services',changefreq:'monthly',priority:'0.9'},
+  {path:'/solutions',changefreq:'monthly',priority:'0.9'},
+  {path:'/portfolio',changefreq:'weekly',priority:'0.9'},
+  {path:'/pricing',changefreq:'monthly',priority:'0.7'},
+  {path:'/privacy-policy',changefreq:'yearly',priority:'0.3'},
+  {path:'/terms-of-service',changefreq:'yearly',priority:'0.3'}
 ];
 PUBLIC_STATIC_PAGES.push(...[...SERVICE_PAGES.values()].map(page=>({
-  path:`/services/${page.slug}`,source:path.join(ROOT,'service-pages.json'),changefreq:'monthly',priority:'0.8'
+  path:`/services/${page.slug}`,changefreq:'monthly',priority:'0.8'
 })));
 let lastKnownPublishedProjectPaths=[];
 const PRIVATE_PAGE_PATHS=new Set(['/admin','/account','/login','/register']);
+const projectContent=project=>[...new Set([project.summary,project.description]
+  .map(value=>String(value||'').replace(/\s+/g,' ').trim())
+  .filter(Boolean))].join(' ');
+const projectDescription=project=>{
+  let description=projectContent(project);
+  if(description.length>160){const clipped=description.slice(0,157);description=`${clipped.slice(0,clipped.lastIndexOf(' '))}...`}
+  return description
+};
+const indexableProject=project=>String(project?.title||'').trim().length>=3&&projectContent(project).length>=40;
+const publishedProjectPath=project=>{
+  if(typeof project?.slug!=='string'||!/^[\w-]+$/.test(project.slug))return null;
+  if(!indexableProject(project))return null;
+  return`/project/${project.slug}`
+};
+const validatedPublishedProjectPaths=rows=>[...new Set(rows.map(publishedProjectPath).filter(Boolean))];
 const xmlEscape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
 const HTML_BOOLEAN_ATTRIBUTES=new Set(['allowfullscreen','async','autofocus','autoplay','checked','controls','default','defer','disabled','formnovalidate','hidden','ismap','loop','multiple','muted','nomodule','novalidate','open','playsinline','readonly','required','reversed','selected']);
 const HTML_VOID_ELEMENTS=new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
@@ -470,43 +481,56 @@ function renderSitePage(page){
 function renderDemoPage(page){
   const metas=(page.meta||[]).map(meta=>`<meta${renderAttributes(meta)}>`).join('');
   const styles=(page.styles||[]).map(style=>`<link${renderAttributes(style)}>`).join('');
-  const scripts=(page.scripts||[]).map(script=>`<script${renderAttributes(script)}></script>`).join('');
+  const renderScript=script=>{
+    const{children,head,...attributes}=script;
+    return renderMarkup([{tag:'script',attrs:attributes,children:children||[]}])
+  };
+  const headScripts=(page.scripts||[]).filter(script=>script.head).map(renderScript).join('');
+  const scripts=(page.scripts||[]).filter(script=>!script.head).map(renderScript).join('');
+  const head=typeof page.headHtml==='string'?page.headHtml:`<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(page.title||'')}</title><meta name="description" content="${escapeHtml(page.description||'')}">${metas}${styles}`;
+  const body=typeof page.bodyHtml==='string'?page.bodyHtml:renderMarkup(page.children);
   const htmlAttrs=renderAttributes({lang:'en',...(page.htmlAttrs||{})});
   const bodyAttrs=renderAttributes(page.bodyAttrs);
-  return`<!doctype html><html${htmlAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(page.title||'')}</title><meta name="description" content="${escapeHtml(page.description||'')}">${metas}${styles}</head><body${bodyAttrs}>${renderMarkup(page.children)}${scripts}</body></html>`
+  return`<!doctype html><html${htmlAttrs}><head>${head}${headScripts}</head><body${bodyAttrs}>${body}${scripts}</body></html>`
 }
 function seoInject(html,pathname,metadata){
   const canonicalPath=pathname==='/'?'/':pathname.replace(/\/+$/,'');
   const isDemo=canonicalPath.startsWith('/demo/');
   const privatePage=PRIVATE_PAGE_PATHS.has(canonicalPath)||canonicalPath==='/404'||canonicalPath.startsWith('/api/');
-  const canonicalUrl=SITE_URL+(canonicalPath==='/'?'/':canonicalPath);
+  const noIndex=privatePage||metadata?.noIndex===true;
+  const canonicalUrl=SITE_URL+(canonicalPath==='/'?'':canonicalPath);
   const canonical=canonicalPath==='/404'?'':`<link rel="canonical" href="${canonicalUrl}">`;
-  const robots=privatePage?'<meta name="robots" content="noindex,nofollow,noarchive">':'<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">';
+  const robots=noIndex?'<meta name="robots" content="noindex,nofollow,noarchive">':'<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">';
   const titleMatch=html.match(/<title[^>]*>(.*?)<\/title>/i);
   const descriptionMatch=html.match(/<meta\s+name=(["'])description\1\s+content=(["'])(.*?)\2/i);
   const decodeHtml=value=>String(value).replace(/&(?:amp|lt|gt|quot|apos|#39);/gi,entity=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'",'&#39;':"'"}[entity.toLowerCase()]));
   const title=metadata?.title|| (titleMatch?decodeHtml(titleMatch[1].replace(/<[^>]+>/g,'')):'');
-  const description=metadata?.description||(descriptionMatch?decodeHtml(descriptionMatch[3]):'');
+  const hasMetadataDescription=metadata&&Object.hasOwn(metadata,'description');
+  const description=hasMetadataDescription?String(metadata.description||''):(descriptionMatch?decodeHtml(descriptionMatch[3]):'');
   if(metadata?.title)html=html.replace(/<title[^>]*>.*?<\/title>/i,`<title>${xmlEscape(metadata.title)}</title>`);
-  if(metadata?.description)html=html.replace(/<meta\s+name=["']description["'][^>]*>/i,`<meta name="description" content="${xmlEscape(metadata.description)}">`);
+  if(hasMetadataDescription){
+    html=description
+      ?html.replace(/<meta\s+name=["']description["'][^>]*>/i,`<meta name="description" content="${xmlEscape(description)}">`)
+      :html.replace(/<meta\s+name=["']description["'][^>]*>/i,'')
+  }
   const imageUrl=SITE_URL+'/media/hero-poster-4d6250b3bf44.webp';
-  const og=`<meta property="og:locale" content="en_IN"><meta property="og:site_name" content="Eaglebytes"><meta property="og:type" content="${canonicalPath.startsWith('/project/')?'article':'website'}"><meta property="og:url" content="${canonicalUrl}">${title?`<meta property="og:title" content="${xmlEscape(title)}"><meta name="twitter:title" content="${xmlEscape(title)}">`:''}${description?`<meta property="og:description" content="${xmlEscape(description)}"><meta name="twitter:description" content="${xmlEscape(description)}">`:''}<meta property="og:image" content="${imageUrl}"><meta property="og:image:alt" content="Eaglebytes web design and development studio"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${imageUrl}">`;
+  const og=`<meta property="og:locale" content="en_IN"><meta property="og:site_name" content="EagleBytes"><meta property="og:type" content="${canonicalPath.startsWith('/project/')?'article':'website'}"><meta property="og:url" content="${canonicalUrl}">${title?`<meta property="og:title" content="${xmlEscape(title)}"><meta name="twitter:title" content="${xmlEscape(title)}">`:''}${description?`<meta property="og:description" content="${xmlEscape(description)}"><meta name="twitter:description" content="${xmlEscape(description)}">`:''}<meta property="og:image" content="${imageUrl}"><meta property="og:image:alt" content="EagleBytes web design and development studio"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${imageUrl}">`;
   const organizationId=SITE_URL+'/#organization',websiteId=SITE_URL+'/#website',pageId=canonicalUrl+'#webpage';
-  const organization={"@context":"https://schema.org","@type":"Organization","@id":organizationId,"name":"Eaglebytes","url":SITE_URL+"/","logo":{"@type":"ImageObject","url":SITE_URL+"/favicon.svg"},"sameAs":["https://www.instagram.com/eaglebytes/","https://www.linkedin.com/company/eaglebytes/","https://www.facebook.com/eaglebytes/"],"areaServed":[{"@type":"City","name":"Kolkata"},{"@type":"AdministrativeArea","name":"West Bengal"},{"@type":"Country","name":"India"}],"contactPoint":{"@type":"ContactPoint","telephone":"+91-89101-56533","email":"hello@eaglebytes.in","contactType":"customer service","areaServed":"IN"}};
-  const website={"@context":"https://schema.org","@type":"WebSite","@id":websiteId,"name":"Eaglebytes","url":SITE_URL+"/","publisher":{"@id":organizationId},"inLanguage":"en-IN"};
-  const pageSchema={"@context":"https://schema.org","@type":"WebPage","@id":pageId,"name":title,"description":description,"url":canonicalUrl,"inLanguage":"en-IN","isPartOf":{"@id":websiteId},"about":{"@id":organizationId}};
+  const organization={"@context":"https://schema.org","@type":"Organization","@id":organizationId,"name":"EagleBytes","url":SITE_URL,"logo":{"@type":"ImageObject","url":SITE_URL+"/favicon.svg"},"areaServed":[{"@type":"City","name":"Kolkata"},{"@type":"AdministrativeArea","name":"West Bengal"},{"@type":"Country","name":"India"}],"contactPoint":{"@type":"ContactPoint","telephone":"+91-89101-56533","email":"hello@eaglebytes.in","contactType":"customer service","areaServed":"IN"}};
+  const website={"@context":"https://schema.org","@type":"WebSite","@id":websiteId,"name":"EagleBytes","url":SITE_URL,"publisher":{"@id":organizationId},"inLanguage":"en-IN"};
+  const pageSchema={"@context":"https://schema.org","@type":"WebPage","@id":pageId,"name":title,...(description?{description}:{}),"url":canonicalUrl,"inLanguage":"en-IN","isPartOf":{"@id":websiteId},"about":{"@id":organizationId}};
   if(metadata?.category)pageSchema.about={"@type":"CreativeWork","name":title,"genre":metadata.category};
   const servicePage=metadata?.service;
   const services=canonicalPath==='/services'?{"@context":"https://schema.org","@type":"ItemList","itemListElement":[...SERVICE_PAGES.values()].map((service,index)=>({"@type":"ListItem","position":index+1,"item":{"@type":"Service","name":service.name,"url":SITE_URL+`/services/${service.slug}`,"provider":{"@id":organizationId}}}))}:null;
   const serviceSchema=servicePage?{"@context":"https://schema.org","@type":"Service","@id":canonicalUrl+"#service","name":servicePage.name,"serviceType":servicePage.name,"description":servicePage.description,"url":canonicalUrl,"provider":{"@id":organizationId},"areaServed":[{"@type":"City","name":"Kolkata"},{"@type":"Country","name":"India"}]}:null;
   const pageNames={'/':'Home','/about':'About','/services':'Services','/solutions':'Solutions','/portfolio':'Portfolio','/pricing':'Pricing','/privacy-policy':'Privacy Policy','/terms-of-service':'Terms of Service'};
   let breadcrumbName=metadata?.breadcrumbName||pageNames[canonicalPath]||title;
-  let breadcrumbItems=[{name:'Home',url:SITE_URL+'/'}];
+  let breadcrumbItems=[{name:'Home',url:SITE_URL}];
   if(canonicalPath.startsWith('/services/'))breadcrumbItems.push({name:'Services',url:SITE_URL+'/services'});
   else if(canonicalPath.startsWith('/project/'))breadcrumbItems.push({name:'Portfolio',url:SITE_URL+'/portfolio'});
   if(canonicalPath!=='/')breadcrumbItems.push({name:breadcrumbName,url:canonicalUrl});
   const breadcrumbs=canonicalPath==='/'?null:{"@context":"https://schema.org","@type":"BreadcrumbList","@id":canonicalUrl+"#breadcrumb","itemListElement":breadcrumbItems.map((item,index)=>({"@type":"ListItem","position":index+1,"name":item.name,"item":item.url}))};
-  const structuredData=privatePage||isDemo?'':[organization,website,pageSchema,...(breadcrumbs?[breadcrumbs]:[]),...(services?[services]:[]),...(serviceSchema?[serviceSchema]:[])].map(value=>`<script type="application/ld+json">${JSON.stringify(value).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026')}</script>`).join('');
+  const structuredData=noIndex||isDemo?'':[organization,website,pageSchema,...(breadcrumbs?[breadcrumbs]:[]),...(services?[services]:[]),...(serviceSchema?[serviceSchema]:[])].map(value=>`<script type="application/ld+json">${JSON.stringify(value).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026')}</script>`).join('');
   const tags=`${canonical}\n${robots}\n${og}\n${structuredData}`;
   const headEnd=html.search(/<\/head\s*>/i);
   return headEnd>=0?html.slice(0,headEnd)+tags+html.slice(headEnd):tags+html;
@@ -535,7 +559,7 @@ function deferDemoVideoSources(html,slug){
   });
   return changed?html.replace(/<\/head\s*>/i,DEMO_MEDIA_BOOTSTRAP+'</head>'):html;
 }
-function respondHtml(req,res,html,pathname,{cache='no-cache',metadata,modifiedAt,demoSlug}={}){
+function respondHtml(req,res,html,pathname,{cache='no-cache',metadata,demoSlug}={}){
   if(demoSlug)html=deferDemoVideoSources(html,demoSlug);
   html=seoInject(html,pathname,metadata);
   if(!demoSlug){
@@ -550,10 +574,7 @@ function respondHtml(req,res,html,pathname,{cache='no-cache',metadata,modifiedAt
   const output=Buffer.concat([Buffer.from(html.slice(0,at)),Buffer.from(guard),Buffer.from(html.slice(at))]);
   const bodyEtag=`W/"${crypto.createHash('sha256').update(output).digest('base64url')}"`;
   const headers={'Content-Type':MT['.html'],'Cache-Control':cache,'X-Content-Type-Options':'nosniff','ETag':bodyEtag,'Vary':'Accept-Encoding'};
-  if(Number.isFinite(modifiedAt)){
-    headers['Last-Modified']=new Date(modifiedAt).toUTCString();
-    if(isNotModified(req,bodyEtag,modifiedAt)){res.writeHead(304,headers);return res.end()}
-  }
+  if(isNotModified(req,bodyEtag,NaN)){res.writeHead(304,headers);return res.end()}
   const compress=acceptsGzip(req)&&output.length>=1024;
   const responseBody=compress?zlib.gzipSync(output):output;
   if(compress){headers['Content-Encoding']='gzip';headers.Vary='Accept-Encoding'}
@@ -563,7 +584,7 @@ function respondHtml(req,res,html,pathname,{cache='no-cache',metadata,modifiedAt
   res.end(responseBody)
 }
 function notFound(req,res){
-  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found – Eaglebytes</title><link rel="stylesheet" href="/site.css"></head><body><main class="wrap"><h1>Page not found.</h1><p>The page may have moved or the address may be wrong.</p><a class="btn" href="/">Back to Eaglebytes home</a></main></body></html>';
+  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found – EagleBytes</title><link rel="stylesheet" href="/site.css"></head><body><main class="wrap"><h1>Page not found.</h1><p>The page may have moved or the address may be wrong.</p><a class="btn" href="/">Back to EagleBytes home</a></main></body></html>';
   const output=Buffer.from(seoInject(html,'/404'));
   res.writeHead(404,{'Content-Type':MT['.html'],'Cache-Control':'no-store','X-Robots-Tag':'noindex,nofollow,noarchive','X-Content-Type-Options':'nosniff','Content-Length':output.length});
   if(req.method==='HEAD')return res.end();res.end(output)
@@ -645,21 +666,23 @@ async function handleRequest(req,res){try{
     res.writeHead(308,{Location:`https://www.eaglebytes.in${p.pathname}${p.search}`,'Cache-Control':'public, max-age=86400'});return res.end()}
   if(pn==='/robots.txt'){
     res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=300, must-revalidate','X-Content-Type-Options':'nosniff'});return res.end(ROBOTS_TXT)}
+  if(pn==='/llms.txt'){
+    res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=3600, must-revalidate','X-Content-Type-Options':'nosniff'});return res.end(LLMS_TXT)}
   if(pn==='/sitemap.xml'){
-    const urls=PUBLIC_STATIC_PAGES.map(page=>{const stat=fs.statSync(page.source);return{path:page.path,changefreq:page.changefreq,priority:page.priority,lastmod:stat.mtime.toISOString().slice(0,10)}});
-    for(const [slug,demo] of DEMO_PAGES)urls.push({path:`/demo/${slug}`,changefreq:'monthly',priority:'0.6',lastmod:fs.statSync(demo.file).mtime.toISOString().slice(0,10)});
+    const urls=PUBLIC_STATIC_PAGES.map(page=>({path:page.path,lastmod:page.lastmod,changefreq:page.changefreq,priority:page.priority}));
+    for(const[slug]of DEMO_PAGES)urls.push({path:`/demo/${slug}`,changefreq:'monthly',priority:'0.6'});
     if(pool&&!databaseInitializationComplete){
       for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'});
     }else try{
-      const rows=pool?(await pool.query('select slug from projects where published=1')).rows:db.prepare('select slug from projects where published=1').all();
-      lastKnownPublishedProjectPaths=[...new Set(rows.map(row=>row.slug).filter(slug=>typeof slug==='string'&&/^[\w-]+$/.test(slug)).map(slug=>`/project/${slug}`))];
+      const rows=pool?(await pool.query('select slug,title,summary,description from projects where published=1')).rows:db.prepare('select slug,title,summary,description from projects where published=1').all();
+      lastKnownPublishedProjectPaths=validatedPublishedProjectPaths(rows).sort();
       for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'});
     }catch(error){
       console.error('Failed to include published projects in sitemap:',error.message);
       for(const projectPath of lastKnownPublishedProjectPaths)urls.push({path:projectPath,changefreq:'weekly',priority:'0.7'})
     }
     const uniqueUrls=[...new Map(urls.map(url=>[url.path,url])).values()];
-    const body=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${uniqueUrls.map(u=>`  <url><loc>${xmlEscape(u.path==='/'?SITE_URL+'/':SITE_URL+u.path)}</loc>${u.lastmod?`<lastmod>${u.lastmod}</lastmod>`:''}${u.changefreq?`<changefreq>${u.changefreq}</changefreq>`:''}${u.priority?`<priority>${u.priority}</priority>`:''}</url>`).join('\n')}\n</urlset>\n`;
+    const body=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${uniqueUrls.map(u=>`  <url><loc>${xmlEscape(u.path==='/'?SITE_URL:SITE_URL+u.path)}</loc>${u.lastmod?`<lastmod>${u.lastmod}</lastmod>`:''}${u.changefreq?`<changefreq>${u.changefreq}</changefreq>`:''}${u.priority?`<priority>${u.priority}</priority>`:''}</url>`).join('\n')}\n</urlset>\n`;
     res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(body)}
   if(indexNowKey&&pn===`/${indexNowKey}.txt`){res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'});return res.end(indexNowKey)}
   if(pn==='/__site-config.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(`window.GTM_ID=${JSON.stringify(GTM_ID)};`)}
@@ -684,7 +707,7 @@ async function handleRequest(req,res){try{
       const demo=DEMO_PAGES.get(demoRoute[1]);
       if(!demo)return notFound(req,res);
       res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*');
-      return respondHtml(req,res,renderDemoPage(demo),pn,{cache:'no-cache',demoSlug:demo.slug,modifiedAt:fs.statSync(demo.file).mtimeMs})
+      return respondHtml(req,res,renderDemoPage(demo),pn,{cache:'no-cache',demoSlug:demo.slug})
     }
     const isDemoAsset=pn.startsWith('/demo/');
     if(isDemoAsset){res.setHeader('Content-Security-Policy',DEMO_CSP);res.setHeader('Access-Control-Allow-Origin','*')}
@@ -700,15 +723,20 @@ async function handleRequest(req,res){try{
     if(projectMatch){
       const project=await q('select title,category,summary,description from projects where slug=? and published=1',projectMatch[1]);
       if(!project)return notFound(req,res);
-      let description=String(project.summary||project.description||`${project.title} project by Eaglebytes.`).replace(/\s+/g,' ').trim();
-      if(description.length<140)description+=' Explore website design, features and creative direction in this Eaglebytes portfolio project.';
-      if(description.length>160){const clipped=description.slice(0,157);description=`${clipped.slice(0,clipped.lastIndexOf(' '))}...`}
-      metadata={title:`${project.title} – Eaglebytes`,description,category:project.category,breadcrumbName:project.title,dynamic:true}
+      const description=projectDescription(project);
+      metadata={
+        title:`${project.title} – EagleBytes`,
+        description,
+        category:project.category,
+        breadcrumbName:project.title,
+        dynamic:true,
+        noIndex:!indexableProject(project)
+      }
     }
     if(serviceMatch){
       const page=SERVICE_PAGES.get(serviceMatch[1]);
       const html=SERVICE_PAGE_RENDERER.render(page);
-      return respondHtml(req,res,html,pn,{cache:'no-cache',metadata,modifiedAt:fs.statSync(path.join(ROOT,'service-pages.json')).mtimeMs})
+      return respondHtml(req,res,html,pn,{cache:'no-cache',metadata})
     }
     if(projectMatch)return respondHtml(req,res,renderSitePage(SITE_PAGE_DATA.project),pn,{cache:'no-store',metadata});
     const pageKey=PAGES[pn];
@@ -719,8 +747,7 @@ async function handleRequest(req,res){try{
     }
     const page=SITE_PAGE_DATA[pageKey];
     if(!page)return notFound(req,res);
-    const modifiedAt=fs.statSync(path.join(ROOT,'content','site-pages.json')).mtimeMs;
-    return respondHtml(req,res,renderSitePage(page),pn,{cache:PRIVATE_PAGE_PATHS.has(pn)?'no-store':'no-cache',modifiedAt})}
+    return respondHtml(req,res,renderSitePage(page),pn,{cache:PRIVATE_PAGE_PATHS.has(pn)?'no-store':'no-cache'})}
   if(req.method!=='GET'&&req.headers.origin){
     const forwardedHost=(req.headers['x-forwarded-host']||'').split(',')[0].trim().toLowerCase();
     const remoteAddress=req.socket.remoteAddress||'';
@@ -745,7 +772,7 @@ async function start(){
 if(!pool)await initializeDatabase();
 const server=http.createServer(handleRequest);
 const onListen=()=>{
-  console.log('Eaglebytes app on http://localhost:'+PORT);
+  console.log('EagleBytes app on http://localhost:'+PORT);
   if(pool)void initializeDatabase()
 };
 if(E.BIND_HOST)server.listen(PORT,E.BIND_HOST,onListen);

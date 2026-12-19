@@ -31,13 +31,13 @@ function render(page){
 </head><body data-page="service-detail"><nav id="nav" aria-label="Main"></nav><div id="drop"></div>
 <main class="pg"><article class="wrap service-detail">
 <nav class="service-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/services">Services</a><span aria-hidden="true">/</span><span aria-current="page">${escapeHtml(page.name)}</span></nav>
-<header class="service-detail-head"><p class="eyebrow">Eaglebytes services · Kolkata, India</p><h1>${escapeHtml(page.name)}</h1><p class="lead">${escapeHtml(page.intro)}</p><a class="btn" href="${enquiry}">Discuss your requirements ↗</a></header>
+<header class="service-detail-head"><p class="eyebrow">EagleBytes services · Kolkata, India</p><h1>${escapeHtml(page.name)}</h1><p class="lead">${escapeHtml(page.intro)}</p><a class="btn" href="${enquiry}">Discuss your requirements ↗</a></header>
 <section class="service-detail-section"><h2>When this service fits</h2><p>${escapeHtml(page.fit)}</p></section>
 ${list('Problems we help clarify',page.challenges)}
 ${list('What a scoped project may include',page.deliverables)}
 ${list('How we work',page.process)}
 <section class="service-detail-section"><h2>Technology and scope</h2><p>${escapeHtml(page.technology)}</p></section>
-<section class="service-detail-section"><h2>Relevant work</h2><p>Browse the <a href="/portfolio">current Eaglebytes portfolio</a> for available design and build examples. No industry-specific result or client case study is claimed on this page.</p></section>
+<section class="service-detail-section"><h2>Relevant work</h2><p>Browse the <a href="/portfolio">current EagleBytes portfolio</a> for available design and build examples. No industry-specific result or client case study is claimed on this page.</p></section>
 <section class="service-detail-section faq"><h2>Frequently asked questions</h2>${faqs}</section>
 <section class="pcta"><a class="btn" href="${enquiry}">Request a written quote ↗</a><a class="link" href="/services">All services →</a></section>
 </article></main><footer id="foot"></footer><script defer src="/lib.js"></script><script defer src="/site.js"></script></body></html>`;

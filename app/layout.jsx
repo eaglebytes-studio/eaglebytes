@@ -1,6 +1,6 @@
 export const metadata = {
   metadataBase: new URL('https://www.eaglebytes.in'),
-  title: 'Eaglebytes',
+  title: 'EagleBytes',
   description: 'Web design, software, AI agents, automation and digital marketing for businesses.',
   icons: { icon: '/favicon.svg' }
 };

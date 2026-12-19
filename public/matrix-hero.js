@@ -66,8 +66,21 @@
   const mobileBrand = document.createElement('img');
   mobileBrand.className = 'matrix-mobile-brand';
   mobileBrand.src = '/eaglebytes-logo-dark.png';
-  mobileBrand.alt = 'Eaglebytes';
+  mobileBrand.alt = 'EagleBytes';
   hero.querySelector('.cloud-panel .panel-top')?.prepend(mobileBrand);
+
+  const terminalBrand = hero.querySelector('.terminal-brand');
+  const terminalTitle = terminalBrand && [...terminalBrand.children].find((child) =>
+    child.tagName === 'SPAN' && !child.classList.contains('terminal-mark')
+  );
+  terminalTitle?.classList.add('terminal-brand-title');
+  if (terminalBrand && !terminalBrand.querySelector('.terminal-brand-logo')) {
+    const terminalLogo = document.createElement('img');
+    terminalLogo.className = 'terminal-brand-logo';
+    terminalLogo.src = '/eaglebytes-logo-light.png';
+    terminalLogo.alt = 'EagleBytes';
+    terminalBrand.append(terminalLogo);
+  }
 
   const particleField = hero.querySelector('.matrix-particles');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -87,10 +100,10 @@
   }
 
   const cloudPanel = hero.querySelector('.cloud-panel');
-  const editor = hero.querySelector('[data-code-editor]');
-  const editorTitle = hero.querySelector('[data-editor-title]');
-  const editorBrand = hero.querySelector('[data-editor-brand]');
-  const editorStatus = hero.querySelector('[data-editor-status]');
+  const editor = cloudPanel?.querySelector('.yaml-editor');
+  const editorTitle = cloudPanel?.querySelector('.cloud-heading > span:last-child');
+  const editorBrand = cloudPanel?.querySelector('.aws-mark');
+  const editorStatus = cloudPanel?.querySelector('.cloud-status b');
   const techButtons = [...hero.querySelectorAll('[data-tech]')];
   const codeLine = (...parts) => parts.map(([text, kind]) => ({ text, kind }));
   const editorExamples = {

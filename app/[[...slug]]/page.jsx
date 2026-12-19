@@ -5,6 +5,7 @@ import ServiceLanding from '../../components/ServiceLanding';
 import SitePage from '../../components/SitePage';
 
 const SITE_URL = 'https://www.eaglebytes.in';
+const getCanonicalUrl = pathname => pathname === '/' ? SITE_URL : `${SITE_URL}${pathname}`;
 const SERVICE_PAGES = serviceData.pages;
 const STATIC_ROUTES = [
   'about',
@@ -68,16 +69,17 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }) {
   const { slug = [] } = await params;
   const page = getPage(slug);
-  if (!page) return { title: 'Page not found – Eaglebytes', robots: { index: false, follow: false } };
+  if (!page) return { title: 'Page not found – EagleBytes', robots: { index: false, follow: false } };
 
   const title = page.title;
   const description = page.description;
   const pathname = slug.length ? `/${slug.join('/')}` : '/';
+  const canonicalUrl = getCanonicalUrl(pathname);
   const noIndex = ['admin', 'account', 'login', 'register'].includes(slug[0]);
   return {
     title,
     description,
-    alternates: { canonical: `${SITE_URL}${pathname}` },
+    alternates: { canonical: canonicalUrl },
     robots: noIndex
       ? { index: false, follow: false, googleBot: { index: false, follow: false } }
       : {
@@ -88,11 +90,11 @@ export async function generateMetadata({ params }) {
     openGraph: {
       type: 'website',
       locale: 'en_IN',
-      url: `${SITE_URL}${pathname}`,
+      url: canonicalUrl,
       title,
       description,
-      siteName: 'Eaglebytes',
-      images: [{ url: '/eaglebytes-logo-light.png', alt: 'Eaglebytes web design and development studio' }]
+      siteName: 'EagleBytes',
+      images: [{ url: '/eaglebytes-logo-light.png', alt: 'EagleBytes web design and development studio' }]
     },
     twitter: {
       card: 'summary_large_image',
@@ -128,22 +130,20 @@ export default async function Page({ params, searchParams }) {
   const description = page.description;
   const organizationId = `${SITE_URL}/#organization`;
   const websiteId = `${SITE_URL}/#website`;
-  const canonicalUrl = `${SITE_URL}${pathname}`;
+  const canonicalUrl = getCanonicalUrl(pathname);
   const noIndex = ['admin', 'account', 'login', 'register'].includes(slug[0]);
   const service = slug[0] === 'services' && slug.length > 1 ? page : null;
+  const initialSeoRoute = ['services', 'solutions', 'portfolio', 'pricing'].includes(slug[0]) && slug.length === 1
+    ? slug[0]
+    : undefined;
   const structuredData = noIndex ? [] : [
     {
       '@context': 'https://schema.org',
       '@type': 'Organization',
       '@id': organizationId,
-      name: 'Eaglebytes',
-      url: `${SITE_URL}/`,
+      name: 'EagleBytes',
+      url: SITE_URL,
       logo: { '@type': 'ImageObject', url: `${SITE_URL}/favicon.svg` },
-      sameAs: [
-        'https://www.instagram.com/eaglebytes/',
-        'https://www.linkedin.com/company/eaglebytes/',
-        'https://www.facebook.com/eaglebytes/'
-      ],
       areaServed: [
         { '@type': 'City', name: 'Kolkata' },
         { '@type': 'AdministrativeArea', name: 'West Bengal' },
@@ -161,8 +161,8 @@ export default async function Page({ params, searchParams }) {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
       '@id': websiteId,
-      name: 'Eaglebytes',
-      url: `${SITE_URL}/`,
+      name: 'EagleBytes',
+      url: SITE_URL,
       publisher: { '@id': organizationId },
       inLanguage: 'en-IN'
     },
@@ -213,7 +213,7 @@ export default async function Page({ params, searchParams }) {
   }
 
   if (!noIndex && pathname !== '/') {
-    const breadcrumbItems = [{ name: 'Home', url: `${SITE_URL}/` }];
+    const breadcrumbItems = [{ name: 'Home', url: SITE_URL }];
     if (slug[0] === 'services' && slug.length > 1) {
       breadcrumbItems.push({ name: 'Services', url: `${SITE_URL}/services` });
     }
@@ -240,6 +240,7 @@ export default async function Page({ params, searchParams }) {
         page={service ? SERVICE_SHELL : page}
         servicePages={servicePages}
         gtmId={gtmId}
+        initialSeoRoute={initialSeoRoute}
       >
         {service ? <ServiceLanding service={service} /> : null}
       </SitePage>

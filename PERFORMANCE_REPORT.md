@@ -1,5 +1,62 @@
 # EagleBytes performance optimization report
 
+## Final local pre-release status — 19 December 2026
+
+### Verified and completed locally
+
+- The production build and SEO regression checks pass. The local contact redirect is verified by an HTTP/browser check and the built-HTML test; the local Node smoke test verifies `/llms.txt` returns HTTP 200 as `text/plain; charset=utf-8`.
+- The existing enquiry flow remains in place. Local form prefill works after the `enquiry` query is removed from the URL before GTM can load.
+- `git diff --check` passes; Git emitted only line-ending notices for existing modified files.
+
+### Implemented locally, not deployed
+
+- Contact redirect, `llms.txt`, brand/schema normalization, project metadata/indexability gating, query-string privacy handling, and consent-gated contact CTA measurement are local-only changes.
+- The current source change does not constitute a production performance measurement or deployment.
+
+### Awaiting owner approval
+
+- Deployment, any production setting changes, GTM publishing, consent/privacy changes, and the existing local `robots.txt` difference (four removed private-route `Disallow` lines).
+- No crawler directive was changed during this audit; do not deploy the pre-existing local file difference without owner approval.
+
+### Requires production access
+
+- Fresh live checks for routes, robots, sitemap, project pages, and enquiry API; read-only project backend and persisted Admin > Website settings access.
+- Search Console, GA4 read-only, and GTM Preview access are required to verify indexing, receipt of events and production configuration.
+
+### Requires external measurement
+
+- The previous mobile and desktop PageSpeed Insights requests returned HTTP 429. No new performance scores, LCP/INP/CLS/FCP/TTFB lab values, or field Core Web Vitals are available.
+- Retry PSI/Lighthouse when available and obtain field CWV separately from CrUX or Search Console. Do not treat historical supplied scores or browser transfer observations as new Lighthouse or field measurements.
+
+### Blockers and next actions
+
+- Production `/contact` and `/llms.txt` were previously observed as 404 and remain unverified since local changes; owner approval is required before deployment.
+- The local-only server has no live project backend; dynamic project records and production enquiry persistence remain unverified. Resolve database availability and then verify the routes and form through an approved production check.
+- Obtain PSI/CrUX, Search Console, Analytics and GTM Preview evidence before any updated performance, SEO, lead or visibility claim.
+
+## PageSpeed Insights retry — 19 December 2026
+
+The PageSpeed Insights API was retried for the canonical homepage with both mobile and desktop strategies. Both requests returned HTTP 429 (rate/quota response) before a Lighthouse report was returned. **No new performance score or metric can be reported from this retry.**
+
+| Metric | Mobile lab (Lighthouse) | Desktop lab (Lighthouse) | Field Core Web Vitals (CrUX) |
+|---|---|---|---|
+| Performance score | Not returned (HTTP 429) | Not returned (HTTP 429) | Not applicable |
+| LCP | Not returned | Not returned | No current field value available |
+| INP | Not returned; not a Lighthouse lab metric | Not returned; not a Lighthouse lab metric | No current field value available |
+| CLS | Not returned | Not returned | No current field value available |
+| FCP | Not returned | Not returned | No current field value available |
+| TTFB | Not returned | Not returned | No current field value available |
+
+Lab measurements and field Core Web Vitals are different datasets; a failed PSI request is not a measurement and does not imply good or poor performance. The previously supplied mobile Lighthouse score of 88 remains historical user-provided context, not a result of this retry. Retry later through PSI or Lighthouse when service quota is available, and separately obtain field data from PSI/CrUX or Search Console. No credentials were used.
+
+## Contact and `llms.txt` readiness — 19 December 2026
+
+Independent live checks returned HTTP 404 for both `/contact` and `/llms.txt`. The worktree now adds a permanent `/contact` redirect to the homepage enquiry section and a source-backed `/llms.txt` endpoint. These are local changes only and must not be reported as production fixes until the live URLs are retested after explicit deployment approval. The existing production `/robots.txt` was checked and remains unchanged; no crawler policy is part of this release.
+
+The fresh local production build returned HTTP 308 from `/contact` to `/#start` for desktop and mobile user agents. A browser check at 1366px and 390px confirmed the enquiry inputs and quote button render without horizontal overflow. This does not change the live 404 status or verify a production submission. `npm run test:seo` passed the isolated local enquiry-persistence assertion.
+
+The current worktree also contains a pre-existing `public/robots.txt` difference from the tracked baseline (four `Disallow` lines removed). It was not changed during this contact-route verification and is not approved for deployment; obtain owner approval before including it in any release.
+
 ## Release status
 
 Commit `d776ade` was pushed to `deploy/render-neon-r2`. The production site serves the new hashed hero and optimized media assets. The seven public Neon source videos also received a user-approved metadata-only Cache-Control update; no database rows/schema or source video bytes were changed.

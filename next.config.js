@@ -15,6 +15,9 @@ module.exports = {
   outputFileTracingIncludes: {
     '/*': ['./content/site-pages.json', './app/demo/content/*.json', './service-pages.json', './scripts/generate-service-pages.js']
   },
+  async redirects() {
+    return [{ source: '/contact', destination: '/#start', permanent: true }];
+  },
   async rewrites() {
     if (isVercel) return [];
     return {

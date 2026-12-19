@@ -4,7 +4,7 @@ const SOCIAL_PLATFORMS=[['instagram','Instagram'],['linkedin','LinkedIn'],['face
 async function boot(){let m;try{m=await api('/me')}catch{}if(m?.user?.role==='admin')return shell();login(m?.user?'This account is not an admin.':'')}
 function login(err){const msg=h('p',{class:'msg','aria-live':'polite'},err||''),em=h('input',{class:'i',type:'email',id:'e',required:true,autocomplete:'username'}),pw=h('input',{class:'i',type:'password',id:'p',required:true,autocomplete:'current-password'});
  root.replaceChildren(h('main',{class:'admin-auth'},
-  h('section',{class:'admin-auth-intro'},h('a',{class:'logo',href:'/'},h('img',{src:'/eaglebytes-logo-light.png',alt:'Eaglebytes'})),h('span',{class:'admin-auth-kicker'},'STUDIO ADMIN'),
+  h('section',{class:'admin-auth-intro'},h('a',{class:'logo',href:'/'},h('img',{src:'/eaglebytes-logo-light.png',alt:'EagleBytes'})),h('span',{class:'admin-auth-kicker'},'STUDIO ADMIN'),
    h('h1',0,'Your workspace, in control.'),h('p',0,'Manage projects, subscriptions and client enquiries from one secure dashboard.'),
    h('div',{class:'admin-auth-note'},h('span',0,'EAGLEBYTES'),h('span',0,'Kolkata · Working worldwide'))),
   h('section',{class:'admin-auth-panel'},h('a',{class:'admin-back',href:'/'},'← Back to site'),
@@ -13,7 +13,7 @@ function login(err){const msg=h('p',{class:'msg','aria-live':'polite'},err||''),
     h('label',{class:'f',for:'e'},'Email address'),em,h('label',{class:'f',for:'p'},'Password'),pw,
     h('button',{class:'btn admin-login-submit',type:'submit'},'Sign in to dashboard'),msg))))}
 function shell(){const main=h('main',{class:'main',id:'main'});const T=[['dash','Dashboard'],['projects','Projects'],['users','Users & subscriptions'],['enq','Enquiries'],['settings','Website settings']];
- const side=h('aside',{class:'side'},h('div',{class:'side-brand'},h('a',{class:'logo',href:'/admin'},h('img',{src:'/eaglebytes-logo-light.png',alt:'Eaglebytes'})),h('span',{class:'side-kicker'},'STUDIO ADMIN')),
+ const side=h('aside',{class:'side'},h('div',{class:'side-brand'},h('a',{class:'logo',href:'/admin'},h('img',{src:'/eaglebytes-logo-light.png',alt:'EagleBytes'})),h('span',{class:'side-kicker'},'STUDIO ADMIN')),
   h('nav',{class:'side-nav','aria-label':'Admin sections'},...T.map(([k,l],i)=>h('button',{type:'button',class:tab===k?'on':'',onclick:()=>{tab=k;edit=null;shell()}},h('span',{class:'side-nav-index'},'0'+(i+1)),h('span',0,l)))),
   h('div',{class:'side-footer'},h('a',{href:'/',class:'side-link'},'View site ↗'),
    h('button',{class:'side-logout',onclick:async()=>{await api('/logout',{method:'POST',body:{}});boot()}},'Sign out')));

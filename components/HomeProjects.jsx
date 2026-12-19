@@ -23,7 +23,7 @@ function toSlides(projects, fallback = false) {
 
   return selected.map((project) => ({
     title: project.title,
-    caption: project.summary || 'A project by Eaglebytes.',
+    caption: project.summary || 'A project by EagleBytes.',
     image: getProjectImage(project),
     alt: `${project.title} project preview`,
     href: (fallback || project.fallback) && project.demo_url

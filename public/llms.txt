@@ -1,0 +1,36 @@
+# EagleBytes
+
+> Official website of EagleBytes, a Kolkata-based web and software studio serving businesses across India.
+
+- Canonical website: https://www.eaglebytes.in
+- About: https://www.eaglebytes.in/about
+- Services: https://www.eaglebytes.in/services
+- Solutions: https://www.eaglebytes.in/solutions
+- Portfolio: https://www.eaglebytes.in/portfolio
+- Pricing: https://www.eaglebytes.in/pricing
+- Contact form: https://www.eaglebytes.in/contact (permanent redirect to the homepage enquiry form)
+
+## Services
+
+- Website design and development: https://www.eaglebytes.in/services/website-design-development
+- Custom software development: https://www.eaglebytes.in/services/custom-software-development
+- CRM development: https://www.eaglebytes.in/services/crm-development
+- Healthcare software development: https://www.eaglebytes.in/services/healthcare-software-development
+- Hospital management software: https://www.eaglebytes.in/services/hospital-management-software
+- Restaurant CRM development: https://www.eaglebytes.in/services/restaurant-crm-development
+- Real estate CRM development: https://www.eaglebytes.in/services/real-estate-crm-development
+- Ecommerce development: https://www.eaglebytes.in/services/ecommerce-development
+- AI automation: https://www.eaglebytes.in/services/ai-automation
+- Digital marketing: https://www.eaglebytes.in/services/digital-marketing
+- SEO services: https://www.eaglebytes.in/services/seo-services
+- Mobile app development: https://www.eaglebytes.in/services/mobile-app-development
+- Cinematic 3D website design: https://www.eaglebytes.in/services/cinematic-3d-web-design
+
+## Contact
+
+- Email: hello@eaglebytes.in
+- Phone: +91 89101 56533
+- Studio base: Kolkata, West Bengal, India
+- Service area: Businesses across India
+
+These details reflect the public website. Do not infer additional offices, certifications, customer outcomes, or official social profiles.

@@ -5,7 +5,7 @@ function drawNav(){nav.replaceChildren(h('a',{class:'logo',href:'#/'},'Eagle',h(
  h('a',{href:'#/'},'Projects'),h('a',{href:'#/pricing'},'Pricing'),me.user?.role==='admin'&&h('a',{href:'/admin'},'Admin'),
  me.user?h('a',{href:'#/account'},'Account'):h('a',{class:'btn sm',href:'#/login'},'Log in')))}
 const lockedBadge=()=>h('span',{class:'badge'},'🔒 Subscribers');
-async function home(){document.title='Eaglebytes Projects';const grid=h('div',{class:'grid'}),status=h('p',{class:'work-notice','aria-live':'polite'}),inp=h('input',{class:'search',type:'search',placeholder:'Search projects…','aria-label':'Search projects'});
+async function home(){document.title='EagleBytes Projects';const grid=h('div',{class:'grid'}),status=h('p',{class:'work-notice','aria-live':'polite'}),inp=h('input',{class:'search',type:'search',placeholder:'Search projects…','aria-label':'Search projects'});
  const draw=async()=>{
   let d;
   try{d=await api('/projects?q='+encodeURIComponent(inp.value))}
@@ -23,14 +23,14 @@ function panel(title,text,locked,has){if(!has)return null;
  return h('div',{class:'panel'},h('div',{class:'ph'},title,'🔒'),h('div',{class:'lock'},h('div',{class:'fake','aria-hidden':'true'},'const project = build(idea);\nexport default function App() {\n  return render(project);\n}'),
   h('p',0,'Subscribe to unlock the '+title.toLowerCase()+'.'),h('a',{class:'btn',href:me.user?'#/pricing':'#/login'},me.user?'View plans':'Log in to subscribe')))}
 async function detail(slug){let p;try{p=await api('/projects/'+encodeURIComponent(slug))}catch(e){return app.replaceChildren(h('div',{class:'wrap empty'},e.message,' ',h('a',{href:'#/'},'Back to projects')))}
- document.title=p.title+' – Eaglebytes';const view=h('div',{class:'view'}),thumbs=h('div',{class:'thumbs'});
+ document.title=p.title+' – EagleBytes';const view=h('div',{class:'view'}),thumbs=h('div',{class:'thumbs'});
  const show=i=>{const m=p.media[i];view.replaceChildren(m?mediaEl(m,{controls:true,alt:p.title}):h('div',{class:'empty',style:'color:#fff;padding:30px'},'No media yet'));[...thumbs.children].forEach((b,j)=>b.classList.toggle('on',i===j))};
  p.media.forEach((m,i)=>thumbs.append(h('button',{type:'button','aria-label':'Show media '+(i+1),onclick:()=>show(i)},mediaEl(m))));show(0);
  app.replaceChildren(h('div',{class:'wrap'},h('div',{class:'detail'},h('div',0,view,p.media.length>1&&thumbs),
   h('div',{class:'info'},h('a',{href:'#/',class:'muted'},'← All projects'),h('div',{class:'cat',style:'margin-top:14px'},p.category||'Project'),h('h1',0,p.title),h('p',{class:'muted'},p.summary),h('div',{class:'desc'},p.description),
    p.live_url&&h('a',{class:'btn',href:p.live_url,target:'_blank',rel:'noopener noreferrer'},'Open live project ↗'),
    panel('Source code',p.source_code,p.locked,p.has_source),panel('Prompt',p.prompt,p.locked,p.has_prompt)))))}
-async function pricing(){document.title='Pricing – Eaglebytes';const d=await api('/plans'),box=h('div',{class:'plans'}),msg=h('p',{class:'msg'});
+async function pricing(){document.title='Pricing – EagleBytes';const d=await api('/plans'),box=h('div',{class:'plans'}),msg=h('p',{class:'msg'});
  const active=me.sub&&h('p',{class:'msg ok'},'Your subscription is active until '+fmt(me.sub.ends_at)+'. Subscribing again extends it.');
  for(const p of d.plans){const b=h('button',{class:'btn',onclick:()=>subscribe(p.id,b,msg)},'Subscribe');
   box.append(h('div',{class:'plan'+(p.id==='yearly'?' best':'')},h('h3',0,p.label),h('div',{class:'pr'},inr(p.amount/100),h('small',0,' / '+(p.id==='yearly'?'year':'month'))),
@@ -44,13 +44,13 @@ async function subscribe(plan,btn,msg){if(!me.user)return go('login');btn.disabl
   new Razorpay({key:o.key,order_id:o.order_id,amount:o.amount,currency:'INR',name:o.name,description:o.description,prefill:{email:o.email},
    handler:async r=>{try{await api('/subscribe/verify',{method:'POST',body:r});await loadMe();drawNav();pricing()}catch(e){msg.textContent=e.message}},modal:{ondismiss:()=>btn.disabled=false}}).open()
  }catch(e){msg.textContent=e.message}finally{btn.disabled=false}}
-function authForm(reg){document.title=(reg?'Create account':'Log in')+' – Eaglebytes';const msg=h('p',{class:'msg'}),em=h('input',{class:'i',type:'email',id:'em',autocomplete:'email',required:true}),pw=h('input',{class:'i',type:'password',id:'pw',autocomplete:reg?'new-password':'current-password',required:true,minlength:8}),nm=h('input',{class:'i',id:'nm',autocomplete:'name'});
+function authForm(reg){document.title=(reg?'Create account':'Log in')+' – EagleBytes';const msg=h('p',{class:'msg'}),em=h('input',{class:'i',type:'email',id:'em',autocomplete:'email',required:true}),pw=h('input',{class:'i',type:'password',id:'pw',autocomplete:reg?'new-password':'current-password',required:true,minlength:8}),nm=h('input',{class:'i',id:'nm',autocomplete:'name'});
  const b=h('button',{class:'btn',style:'width:100%;margin-top:20px',type:'submit'},reg?'Create account':'Log in');
  const f=h('form',{class:'form',onsubmit:async e=>{e.preventDefault();b.disabled=true;msg.textContent='';try{await api(reg?'/register':'/login',{method:'POST',body:{email:em.value,password:pw.value,name:nm.value}});await loadMe();drawNav();go('')}catch(x){msg.textContent=x.message}b.disabled=false}},
   h('h2',0,reg?'Create account':'Log in'),reg&&[h('label',{class:'f',for:'nm'},'Name'),nm],h('label',{class:'f',for:'em'},'Email'),em,h('label',{class:'f',for:'pw'},'Password'),pw,b,msg,
   h('p',{class:'muted',style:'font-size:14px;margin-top:16px'},reg?'Already registered? ':'New here? ',h('a',{href:'#/'+(reg?'login':'register')},reg?'Log in':'Create an account')));
  app.replaceChildren(f)}
-function account(){if(!me.user)return go('login');document.title='Account – Eaglebytes';
+function account(){if(!me.user)return go('login');document.title='Account – EagleBytes';
  app.replaceChildren(h('div',{class:'form'},h('h2',0,'Account'),h('p',0,me.user.name||me.user.email),h('p',{class:'muted'},me.user.email),
   h('p',0,me.sub?'Subscription active until '+fmt(me.sub.ends_at):'No active subscription.'),h('a',{class:'btn',href:'#/pricing'},me.sub?'Extend':'View plans'),' ',
   h('button',{class:'btn ghost',onclick:async()=>{await api('/logout',{method:'POST',body:{}});await loadMe();drawNav();go('')}},'Log out')))}

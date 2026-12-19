@@ -24,7 +24,7 @@ export default function ServiceLanding({ service }) {
             <span aria-current="page">{service.name}</span>
           </nav>
           <header className="service-detail-head">
-            <p className="eyebrow">Eaglebytes services · Kolkata, India</p>
+            <p className="eyebrow">EagleBytes services · Kolkata, India</p>
             <h1>{service.name}</h1>
             <p className="lead">{service.intro}</p>
             <a className="btn" href={enquiry}>Discuss your requirements ↗</a>
@@ -43,7 +43,7 @@ export default function ServiceLanding({ service }) {
           <section className="service-detail-section">
             <h2>Relevant work</h2>
             <p>
-              Browse the <a href="/portfolio">current Eaglebytes portfolio</a> for available design and build
+              Browse the <a href="/portfolio">current EagleBytes portfolio</a> for available design and build
               examples. No industry-specific result or client case study is claimed on this page.
             </p>
           </section>

@@ -73,7 +73,7 @@ nav.solid{background:rgba(7,19,13,.72);backdrop-filter:blur(14px);-webkit-backdr
 .cap{position:absolute;left:var(--gx);bottom:0;max-width:min(520px,calc(100vw - 40px - 70px));opacity:0;transform:translateY(34px);transition:opacity .6s,transform .6s cubic-bezier(.2,.7,.2,1);pointer-events:none}
 .cap.on{opacity:1;transform:none}
 .cap .n{font:italic 500 clamp(4rem,9vw,8rem)/.8 var(--serif);color:transparent;-webkit-text-stroke:1px var(--gold);display:block;margin-bottom:.8rem}
-.cap h3{font-size:clamp(2rem,4vw,3.4rem);margin-bottom:.8rem}
+.cap h2{font-size:clamp(2rem,4vw,3.4rem);margin:1em 0 .8rem}
 .cap p{margin:0;color:#e0d6bd;max-width:36ch}
 .rail{position:absolute;right:var(--gx2);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:1.4rem;align-items:flex-end}
 .rail div{font:600 .66rem/1 var(--sans);letter-spacing:.2em;text-transform:uppercase;color:var(--mute);display:flex;align-items:center;gap:.8rem;transition:color .4s}

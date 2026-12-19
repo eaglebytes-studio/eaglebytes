@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import HomeProjects from './HomeProjects';
+import InitialSeoPage from './InitialSeoPage';
 
 const VOID_ELEMENTS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
@@ -112,7 +113,7 @@ function createProps(node, key) {
   return props;
 }
 
-function renderNode(node, key) {
+function renderNode(node, key, initialSeoRoute) {
   if (typeof node === 'string') return node;
   if (node.tag === 'section' && node.attrs?.id === 'work') {
     return createElement(HomeProjects, { key });
@@ -120,14 +121,17 @@ function renderNode(node, key) {
 
   const tag = ELEMENT_NAMES[node.tag] || node.tag;
   const props = createProps(node, key);
+  if (node.tag === 'main' && node.attrs?.id === 'app' && initialSeoRoute) {
+    return createElement(tag, props, createElement(InitialSeoPage, { route: initialSeoRoute }));
+  }
   if (VOID_ELEMENTS.has(node.tag) || !node.children?.length) {
     return createElement(tag, props);
   }
 
-  const children = node.children.map((child, index) => renderNode(child, `${key}.${index}`));
+  const children = node.children.map((child, index) => renderNode(child, `${key}.${index}`, initialSeoRoute));
   return createElement(tag, props, ...children);
 }
 
-export default function SiteMarkup({ nodes }) {
-  return nodes.map((node, index) => renderNode(node, String(index)));
+export default function SiteMarkup({ nodes, initialSeoRoute }) {
+  return nodes.map((node, index) => renderNode(node, String(index), initialSeoRoute));
 }

@@ -59,7 +59,8 @@
       sendButton.disabled = false;
     };
 
-    const enquiry = new URLSearchParams(location.search).get('enquiry');
+    const enquiry = window.EAGLEBYTES_ENQUIRY_CONTEXT ?? new URLSearchParams(location.search).get('enquiry');
+    delete window.EAGLEBYTES_ENQUIRY_CONTEXT;
     if (enquiry) $('f4').value = enquiry;
     if (location.hash === '#start' || enquiry) {
       setTimeout(() => $('start').scrollIntoView(), 50);
