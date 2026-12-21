@@ -3,6 +3,8 @@ import sitePages from '../../content/site-pages.json';
 import serviceData from '../../service-pages.json';
 import ServiceLanding from '../../components/ServiceLanding';
 import SitePage from '../../components/SitePage';
+import { buildSeoSchemas } from '../../components/SeoSchema';
+import getGtmId from '../../gtm-config.js';
 
 const SITE_URL = 'https://www.eaglebytes.in';
 const getCanonicalUrl = pathname => pathname === '/' ? SITE_URL : `${SITE_URL}${pathname}`;
@@ -52,10 +54,23 @@ function jsonLd(value) {
     .replace(/&/g, '\\u0026');
 }
 
-function getGtmId() {
-  return /^GTM-[A-Z0-9]+$/.test(process.env.GTM_ID || '')
-    ? process.env.GTM_ID
-    : 'GTM-T7KT6JZ8';
+function getSeoMetadata(page, slug) {
+  const overrides = {
+    '': ['Website & Software Development Kolkata | EagleBytes', 'EagleBytes builds websites, custom software and AI solutions for Kolkata and Indian businesses, with a clear scope and start-a-project CTA.'],
+    about: ['About EagleBytes | Kolkata Web & Software Studio', 'Meet EagleBytes, a Kolkata web and software studio building accessible websites, custom systems and digital growth solutions for businesses across India.'],
+    services: ['Web & Software Services in Kolkata | EagleBytes', 'Explore EagleBytes website, software, CRM, automation and marketing services for Kolkata and Indian businesses. Request a written quote for your project.'],
+    solutions: ['Digital Solutions for Industries | EagleBytes', 'Explore EagleBytes solutions for healthcare, finance, education, manufacturing, e-commerce and startups, with scope agreed after a practical discovery.'],
+    portfolio: ['Website & Software Portfolio | EagleBytes', 'Browse EagleBytes website and software portfolio to review available project examples, demonstrations and source-code package options before starting.'],
+    pricing: ['Website & Software Pricing | EagleBytes', 'Review EagleBytes website source-code packages and custom design and hosting options, then request a written quote for your exact requirements.']
+  };
+  if (slug.length === 2 && slug[0] === 'services') {
+    return {
+      title: `${page.name} in Kolkata | EagleBytes`,
+      description: `EagleBytes provides ${page.name.toLowerCase()} for Kolkata and Indian businesses. Discuss scope, technology, timeline and support before requesting a written quote.`
+    };
+  }
+  const override = overrides[slug.join('/')];
+  return { title: override?.[0] || page.title, description: override?.[1] || page.description };
 }
 
 export async function generateStaticParams() {
@@ -71,8 +86,7 @@ export async function generateMetadata({ params }) {
   const page = getPage(slug);
   if (!page) return { title: 'Page not found – EagleBytes', robots: { index: false, follow: false } };
 
-  const title = page.title;
-  const description = page.description;
+  const { title, description } = getSeoMetadata(page, slug);
   const pathname = slug.length ? `/${slug.join('/')}` : '/';
   const canonicalUrl = getCanonicalUrl(pathname);
   const noIndex = ['admin', 'account', 'login', 'register'].includes(slug[0]);
@@ -126,60 +140,14 @@ export default async function Page({ params, searchParams }) {
   const servicePages = SERVICE_LINKS;
   const gtmId = getGtmId();
   const pathname = slug.length ? `/${slug.join('/')}` : '/';
-  const title = page.title;
-  const description = page.description;
-  const organizationId = `${SITE_URL}/#organization`;
-  const websiteId = `${SITE_URL}/#website`;
+  const { title, description } = getSeoMetadata(page, slug);
   const canonicalUrl = getCanonicalUrl(pathname);
   const noIndex = ['admin', 'account', 'login', 'register'].includes(slug[0]);
   const service = slug[0] === 'services' && slug.length > 1 ? page : null;
   const initialSeoRoute = ['services', 'solutions', 'portfolio', 'pricing'].includes(slug[0]) && slug.length === 1
     ? slug[0]
     : undefined;
-  const structuredData = noIndex ? [] : [
-    {
-      '@context': 'https://schema.org',
-      '@type': 'Organization',
-      '@id': organizationId,
-      name: 'EagleBytes',
-      url: SITE_URL,
-      logo: { '@type': 'ImageObject', url: `${SITE_URL}/favicon.svg` },
-      areaServed: [
-        { '@type': 'City', name: 'Kolkata' },
-        { '@type': 'AdministrativeArea', name: 'West Bengal' },
-        { '@type': 'Country', name: 'India' }
-      ],
-      contactPoint: {
-        '@type': 'ContactPoint',
-        telephone: '+91-89101-56533',
-        email: 'hello@eaglebytes.in',
-        contactType: 'customer service',
-        areaServed: 'IN'
-      }
-    },
-    {
-      '@context': 'https://schema.org',
-      '@type': 'WebSite',
-      '@id': websiteId,
-      name: 'EagleBytes',
-      url: SITE_URL,
-      publisher: { '@id': organizationId },
-      inLanguage: 'en-IN'
-    },
-    {
-      '@context': 'https://schema.org',
-      '@type': 'WebPage',
-      '@id': `${canonicalUrl}#webpage`,
-      name: title,
-      description,
-      url: canonicalUrl,
-      inLanguage: 'en-IN',
-      isPartOf: { '@id': websiteId },
-      about: service
-        ? { '@type': 'Service', name: service.name }
-        : { '@id': organizationId }
-    }
-  ];
+  const structuredData = buildSeoSchemas({ canonicalUrl, title, description, pathname, service, noIndex });
 
   if (!noIndex && pathname === '/services') {
     structuredData.push({
@@ -192,41 +160,8 @@ export default async function Page({ params, searchParams }) {
           '@type': 'Service',
           name: item.name,
           url: `${SITE_URL}/services/${item.slug}`,
-          provider: { '@id': organizationId }
+          provider: { '@id': `${SITE_URL}/#organization` }
         }
-      }))
-    });
-  }
-
-  if (!noIndex && service) {
-    structuredData.push({
-      '@context': 'https://schema.org',
-      '@type': 'Service',
-      '@id': `${canonicalUrl}#service`,
-      name: service.name,
-      serviceType: service.name,
-      description: service.description,
-      url: canonicalUrl,
-      provider: { '@id': organizationId },
-      areaServed: [{ '@type': 'City', name: 'Kolkata' }, { '@type': 'Country', name: 'India' }]
-    });
-  }
-
-  if (!noIndex && pathname !== '/') {
-    const breadcrumbItems = [{ name: 'Home', url: SITE_URL }];
-    if (slug[0] === 'services' && slug.length > 1) {
-      breadcrumbItems.push({ name: 'Services', url: `${SITE_URL}/services` });
-    }
-    breadcrumbItems.push({ name: service?.name || title, url: canonicalUrl });
-    structuredData.push({
-      '@context': 'https://schema.org',
-      '@type': 'BreadcrumbList',
-      '@id': `${canonicalUrl}#breadcrumb`,
-      itemListElement: breadcrumbItems.map((item, index) => ({
-        '@type': 'ListItem',
-        position: index + 1,
-        name: item.name,
-        item: item.url
       }))
     });
   }

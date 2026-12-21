@@ -2,7 +2,8 @@
   'use strict';
   const allowedEvents=new Set([
     'form_start','form_submit','generate_lead','whatsapp_click',
-    'phone_click','email_click','portfolio_view','service_view','contact_cta_click'
+    'phone_click','email_click','portfolio_view','service_view','contact_cta_click',
+    'solutions_view','pricing_view'
   ]);
   let consentGranted=false;
   global.EaglebytesAnalytics={

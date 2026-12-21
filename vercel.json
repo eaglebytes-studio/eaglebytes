@@ -3,7 +3,7 @@
   "cleanUrls": true,
   "functions": {
     "api/server.js": {
-      "includeFiles": "{server.js,service-pages.json,published-projects-fallback.json,content/site-pages.json,app/demo/content/*.json,scripts/generate-service-pages.js,public/robots.txt,public/llms.txt,public/media/optimized/manifest.json,public/demo/media-posters/manifest.json}",
+      "includeFiles": "{server.js,gtm-config.js,service-pages.json,published-projects-fallback.json,content/site-pages.json,app/demo/content/*.json,scripts/generate-service-pages.js,public/robots.txt,public/llms.txt,public/media/**,public/demo/media-posters/**}",
       "maxDuration": 30
     }
   },
@@ -22,7 +22,7 @@
       "headers": [
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "X-Frame-Options", "value": "DENY" },
-        { "key": "Referrer-Policy", "value": "same-origin" }
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
       ]
     },
     {

@@ -44,7 +44,8 @@ export default function ServiceLanding({ service }) {
             <h2>Relevant work</h2>
             <p>
               Browse the <a href="/portfolio">current EagleBytes portfolio</a> for available design and build
-              examples. No industry-specific result or client case study is claimed on this page.
+              examples. EagleBytes plans each engagement around the client’s chosen scope, including the
+              technology stack, review milestones, written timeline and post-launch support responsibilities.
             </p>
           </section>
           <section className="service-detail-section faq">
