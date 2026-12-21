@@ -56,17 +56,27 @@ function jsonLd(value) {
 
 function getSeoMetadata(page, slug) {
   const overrides = {
-    '': ['Website & Software Development Kolkata | EagleBytes', 'EagleBytes builds websites, custom software and AI solutions for Kolkata and Indian businesses, with a clear scope and start-a-project CTA.'],
-    about: ['About EagleBytes | Kolkata Web & Software Studio', 'Meet EagleBytes, a Kolkata web and software studio building accessible websites, custom systems and digital growth solutions for businesses across India.'],
-    services: ['Web & Software Services in Kolkata | EagleBytes', 'Explore EagleBytes website, software, CRM, automation and marketing services for Kolkata and Indian businesses. Request a written quote for your project.'],
-    solutions: ['Digital Solutions for Industries | EagleBytes', 'Explore EagleBytes solutions for healthcare, finance, education, manufacturing, e-commerce and startups, with scope agreed after a practical discovery.'],
-    portfolio: ['Website & Software Portfolio | EagleBytes', 'Browse EagleBytes website and software portfolio to review available project examples, demonstrations and source-code package options before starting.'],
-    pricing: ['Website & Software Pricing | EagleBytes', 'Review EagleBytes website source-code packages and custom design and hosting options, then request a written quote for your exact requirements.']
+    '': ['Website & Software Development Kolkata | EagleBytes', 'EagleBytes builds websites, custom software and AI solutions for Kolkata and Indian businesses. Discuss your requirements and request a clear project quote.'],
+    about: ['About EagleBytes | Kolkata Web & Software Studio in India', 'Meet EagleBytes, a Kolkata web and software studio building accessible websites, custom systems and digital growth solutions for businesses across India.'],
+    services: ['Web & Software Services in Kolkata, India | EagleBytes', 'Explore EagleBytes website, software, CRM, automation and marketing services for Kolkata and Indian businesses. Request a written quote for your project.'],
+    solutions: ['Digital Solutions for Indian Businesses | EagleBytes', 'Explore EagleBytes solutions for healthcare, finance, education, manufacturing, e-commerce and startups, with scope agreed after a practical discovery.'],
+    portfolio: ['Website & Software Portfolio in Kolkata | EagleBytes', 'Browse EagleBytes website and software portfolio to review available project examples, demonstrations and source-code package options before starting.'],
+    pricing: ['Website & Software Pricing in Kolkata | EagleBytes', 'Review EagleBytes website source-code packages and custom design and hosting options, then request a written quote for your exact requirements today.'],
+    'privacy-policy': ['EagleBytes Privacy Policy | Data Use & Protection Details', 'Learn how EagleBytes collects, uses, protects and retains personal information when you browse our website, contact our team or use an account or service.'],
+    'terms-of-service': ['EagleBytes Website Terms of Service | Use and Accounts', 'Read the terms for using the EagleBytes website, account, project library and subscriptions, and learn how custom studio engagements are agreed online.']
   };
   if (slug.length === 2 && slug[0] === 'services') {
+    const serviceTitles = {
+      'crm-development': 'CRM Software Development Company in Kolkata | EagleBytes',
+      'ecommerce-development': 'E-commerce Development Company in Kolkata | EagleBytes',
+      'ai-automation': 'AI Automation Services in Kolkata, India | EagleBytes',
+      'digital-marketing': 'Digital Marketing Agency in Kolkata, India | EagleBytes',
+      'seo-services': 'SEO Services Agency in Kolkata, India | EagleBytes',
+      'mobile-app-development': 'Mobile App Development Company in Kolkata | EagleBytes'
+    };
     return {
-      title: `${page.name} in Kolkata | EagleBytes`,
-      description: `EagleBytes provides ${page.name.toLowerCase()} for Kolkata and Indian businesses. Discuss scope, technology, timeline and support before requesting a written quote.`
+      title: serviceTitles[page.slug] || `${page.name} in Kolkata | EagleBytes`,
+      description: page.description
     };
   }
   const override = overrides[slug.join('/')];

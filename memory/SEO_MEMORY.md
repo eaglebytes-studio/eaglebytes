@@ -36,6 +36,23 @@
 - `npm run test:seo:html`: PASS, 31 sitemap routes checked
 - `npm run build`: PASS
 
+## Post-Deploy Verification — 2026-12-21
+- Deployed commit: `5fd09a528661b88d3e28afb8ba7e4f36465de6f7` (`5fd09a5`).
+- Local `HEAD` matches the deployed commit. `git status` contains pre-existing unrelated changes; `public/favicon.svg` is tracked.
+- Live responses: `/`, `/pricing`, `/services/website-design-development`, `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and `/favicon.svg` all returned HTTP 200. The favicon response was `image/svg+xml`.
+- The homepage, pricing page, and selected service page each returned exactly one H1, unique title/description values, and the expected canonical `https://www.eaglebytes.in` URL.
+- JSON-LD parsed successfully on all three pages. Organization, ProfessionalService (LocalBusiness subtype), WebSite and WebPage were present sitewide; BreadcrumbList was present on pricing and service; Service and FAQPage were present on service. The two service FAQ entries matched the source data and visible FAQ text.
+- All three pages returned `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `X-Frame-Options: DENY`.
+- Live sitemap contained 41 unique absolute canonical HTTPS URLs. No non-canonical hosts, test/staging/preview URLs, or admin/account/login/register/API routes were found.
+- The live metadata length audit found homepage, pricing, and service description/title exceptions; these were corrected in the local follow-up pass below. The corrections have not yet been deployed.
+
+## Metadata Length Follow-up — 2026-12-21
+- Updated metadata overrides and service descriptions so every indexable core route and service route checked has a 50–60 character title and a 145–160 character description.
+- Core routes `/`, `/about`, `/services`, `/solutions`, `/portfolio`, `/pricing`, `/privacy-policy`, and `/terms-of-service`: PASS.
+- All 13 `/services/*` routes: PASS, including the previously inspected website design service.
+- Validation after edits: `npm run validate:seo-content` PASS; `npm run test:seo` PASS; `npm run build` PASS.
+- Changes are local and await selective staging, commit, push, and production deployment.
+
 ## Manual Pending Items
 - Submit `/sitemap.xml` in Google Search Console and verify canonical www property.
 - Validate Organization, LocalBusiness, Service and FAQ rich results using Google Rich Results Test.
